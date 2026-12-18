@@ -54,6 +54,10 @@ Go; Apache Kafka with KRaft; PostgreSQL with CloudNativePG; k6; Docker/Compose; 
 - [Centralized logging and transaction audit](docs/logging.md)
 - [Progress and evidence checklist](docs/demo-checklist.md)
 
+## Deferred work
+
+[Future research](docs/future_research.md) is parked. The active priority is building, testing, and benchmarking the agreed system.
+
 ## Intended result statement
 
 > On [exact hardware], achieve [measured accepted requests/sec], [unique screened decisions/sec], and [unique PostgreSQL rows/sec] for [duration], with [HTTP p99], [screening p99], and [end-to-end SQL-persistence p99] latency. During [specified failure], recover within [measured time]. Final ID/payload/outcome reconciliation found [missing, duplicate, conflicting, or incorrect results].

@@ -4,6 +4,8 @@ Status: design and preparation only. No implementation, capacity, or recovery re
 
 This file is the requirements and progress roadmap. The [system design](system-design.md) and linked PostgreSQL, dashboard, logging, and evidence specifications provide the supporting details. Keep them synchronized with the latest user decisions as implementation proceeds.
 
+Current priority: implement, test, and benchmark the agreed system. [Future research](future_research.md) is parked and adds no tasks or completion gates to these phases.
+
 ## Agreed scope and constraints
 
 - Build a synthetic payment-event screening pipeline: HTTP APIs -> Kafka transactions -> Go screening workers -> Kafka decisions -> Go projector -> PostgreSQL.
