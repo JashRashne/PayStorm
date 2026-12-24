@@ -9,7 +9,6 @@ import (
 
 	"github.com/JashRashne/PayStorm/internal/kafka"
 	"github.com/JashRashne/PayStorm/internal/service"
-	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -23,54 +22,24 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	client, err := kgo.NewClient(kgo.SeedBrokers(service.Brokers()...),
-		kgo.ConsumeTopics(kafka.QuarantineTopic), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
-	if err != nil {
-		return err
-	}
-	defer client.Close()
-
-	// Note where each partition ends now, so the listing knows when to stop.
-	admin := kadm.NewClient(client)
-	starts, err := admin.ListStartOffsets(ctx, kafka.QuarantineTopic)
-	if err == nil {
-		err = starts.Error()
-	}
-	if err != nil {
-		return err
-	}
-	ends, err := admin.ListEndOffsets(ctx, kafka.QuarantineTopic)
-	if err == nil {
-		err = ends.Error()
-	}
-	if err != nil {
-		return err
-	}
-	var left int64
-	ends.Each(func(end kadm.ListedOffset) {
-		start, _ := starts.Lookup(end.Topic, end.Partition)
-		left += end.Offset - start.Offset
-	})
-
 	seen := map[string]bool{}
-	for left > 0 {
-		fetches := client.PollFetches(ctx)
-		if err := fetches.Err(); err != nil {
-			return err
-		}
-		for _, rec := range fetches.Records() {
-			left--
-			h := map[string]string{}
-			for _, header := range rec.Headers {
-				h[header.Key] = string(header.Value)
+	err := kafka.ReadAll(ctx, service.Brokers(), kafka.QuarantineTopic, func(batch []*kgo.Record) error {
+		for _, rec := range batch {
+			topic, partition, offset, from, reason, err := kafka.Origin(rec)
+			if err != nil {
+				topic, partition, offset, from, reason = rec.Topic, rec.Partition, rec.Offset, "unknown", "no source position"
 			}
-			place := h[kafka.HeaderTopic] + "/" + h[kafka.HeaderPartition] + "/" + h[kafka.HeaderOffset]
+			place := fmt.Sprintf("%s/%d/%d", topic, partition, offset)
 			if seen[place] {
 				continue // a crash can quarantine the same message twice
 			}
 			seen[place] = true
-			fmt.Printf("%s (by %s)\n  reason:  %s\n  content: %.300q\n", place, h[kafka.HeaderService], h[kafka.HeaderReason], rec.Value)
+			fmt.Printf("%s (by %s)\n  reason:  %s\n  content: %.300q\n", place, from, reason, rec.Value)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	fmt.Printf("%d messages in quarantine\n", len(seen))
 	return nil

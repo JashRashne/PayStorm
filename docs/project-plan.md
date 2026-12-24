@@ -1,6 +1,6 @@
 # PayStorm: three-phase plan
 
-Status: phase 1 in progress. [Steps 1 to 8](first-payment.md) work on the laptop. No capacity or scaling result, and no recovery from a lost server, has been verified yet.
+Status: phase 1 in progress. [Steps 1 to 9](first-payment.md) work on the laptop. No capacity or scaling result, and no recovery from a lost server, has been verified yet.
 
 This file is the requirements and progress roadmap. The [system design](system-design.md) and the [PostgreSQL](postgresql.md), [live benchmark](live-benchmark.md), [logging](logging.md), and [evidence](demo-checklist.md) documents hold the details. Sizes, times, and costs marked "estimate" stay estimates until they are measured.
 

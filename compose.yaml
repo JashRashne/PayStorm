@@ -91,6 +91,11 @@ services:
     <<: *service
     command: ["/app/writer"]
 
+  rebuild:
+    <<: *app
+    command: ["/app/rebuild"]
+    profiles: [tools]
+
   quarantine:
     <<: *app
     command: ["/app/quarantine"]

@@ -1,7 +1,7 @@
 export REVISION := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 TEST_DATABASE_URL := postgres://paystorm:paystorm@localhost:5433/paystorm
 
-.PHONY: up demo quarantine test test-db check logs ps db down reset
+.PHONY: up demo quarantine backup recovery-test test test-db check logs ps db down reset
 
 up: ## Build and start everything
 	docker compose build setup
@@ -10,6 +10,10 @@ demo: ## Send one payment and follow it to PostgreSQL
 	docker compose run --rm --no-deps demo
 quarantine: ## List messages that could not be processed
 	docker compose run --rm --no-deps quarantine
+backup: ## Save PostgreSQL to data/backups
+	scripts/backup.sh
+recovery-test: ## Prove that a backup and a rebuild from Kafka both work
+	scripts/recovery-test.sh
 test: ## Fast tests, no Docker needed
 	go test -race ./...
 test-db: ## Storage tests against the running PostgreSQL

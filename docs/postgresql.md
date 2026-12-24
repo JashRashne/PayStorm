@@ -1,6 +1,6 @@
 # PostgreSQL saving, lookup, and recovery
 
-Status: the table and database writer below run locally ([first slice](first-payment.md)). Lookup and reports work too. Copies, and speed are still planned.
+Status: the table and database writer below run locally ([first slice](first-payment.md)). Lookup, reports, backup, and rebuild work too. Standby copies, and speed are still planned.
 
 ## Role
 

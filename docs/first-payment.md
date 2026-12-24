@@ -10,6 +10,8 @@ You need Docker running. Go is only needed for the tests.
 make up        # build and start everything
 make demo      # send one payment and show it at every stop
 make quarantine # list messages that could not be processed
+make backup    # save PostgreSQL to data/backups
+make recovery-test # prove that restore and rebuild work
 make test      # fast tests, no Docker needed
 make test-db   # storage tests against the running PostgreSQL
 make logs      # follow the API, screener, and writer
@@ -80,11 +82,13 @@ The first counts payments by decision. The second totals them by merchant within
 
 Retrying a permanent problem would block every payment behind it. Quarantining a temporary one would push good payments aside during an outage. The quarantine message keeps the original bytes, where it came from, and the reason ([quarantine.go](../internal/kafka/quarantine.go)). It is stored before the position moves, so a bad message is never lost either.
 
-**8. One bad row must not sink its batch.** PostgreSQL saves a batch completely or not at all, so one refused row fails all of them. The writer then splits the batch in half and tries each half, until the bad row is alone. That takes about 25 tries for one bad row among 5,000 (`saveGood` in the [writer](../cmd/writer/main.go)).
+**8. One bad row must not sink its batch.** PostgreSQL saves a batch completely or not at all, so one refused row fails all of them. The writer then splits the batch in half and tries each half, until the bad row is alone. That takes about 25 tries for one bad row among 5,000 (`saveGood` in [writer.go](../internal/writer/writer.go)).
 
 **9. A receipt is an address, not a promise.** Kafka cannot search by ID, but it can jump straight to a partition and offset. The receipt makes "accepted, processing" possible without scanning millions of messages. The API still checks that the message there is the same payment, because anyone could send any numbers.
 
 **10. "I don't know" is not "no".** If PostgreSQL is down, lookup says it could not check. Answering "not found" could make a client send the payment again under a new ID.
+
+**11. A restored backup is old, and Kafka fills the gap.** A backup knows nothing about payments saved after it was made. The writer's Kafka position does not go back in time with the database, so restoring alone would silently lose them. The [rebuild tool](../cmd/rebuild/main.go) reads every decision from Kafka again, skips what is there, and adds what is missing. It can also fill an empty database. This works only for as long as Kafka keeps the messages, which is 7 days here, so both are needed.
 
 One limit to know about: a Kafka confirmation means the broker has the record in the operating system's memory, not always on the disk itself. A crashed Kafka process loses nothing, but a power cut on a single machine could. That is why phase 3 uses three copies and requires two to confirm.
 
@@ -110,6 +114,9 @@ On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a 
 | Lookup after the writer returned | "saved", with the decision |
 | Lookup of a quarantined payment | "accepted, needs attention", with the reason |
 | PostgreSQL down and the API restarted | Payments were still accepted; lookup replied 503 |
+| Backup restored into a separate database | Identical to the live one: 1,759 payments, 1 conflict, 2 quarantined |
+| One more payment, then backup plus Kafka replay | Identical again, with 1,760 payments |
+| Empty database rebuilt from Kafka alone | Identical, with 1,760 payments |
 
 The first screener kill had not recovered after 30 seconds. Kafka waits for a silent worker before giving its partitions to another, 45 seconds by default. The timeout is now 10 seconds, and the screener, writer, and API results above were measured with it.
 
@@ -118,4 +125,4 @@ Memory in use while idle was about 375 MB across all containers, most of it Kafk
 ## Not built yet
 
 - Sending a fixed message from quarantine back through the system. For now, `make quarantine` only lists them.
-- Backup and restore, the checker, the repeatable crash test, and GitHub Actions.
+- The checker, the repeatable crash test, and GitHub Actions.

@@ -1,4 +1,4 @@
-package main
+package writer
 
 import (
 	"context"
@@ -49,7 +49,7 @@ func decision(id int, amount int64) *kgo.Record {
 
 func runSave(store storage.Store, batch []*kgo.Record, quarantineErr error) ([]*kgo.Record, error) {
 	var bad []*kgo.Record
-	err := save(store, slog.New(slog.NewTextHandler(io.Discard, nil)), func(_ context.Context, r []*kgo.Record) error {
+	err := Save(store, slog.New(slog.NewTextHandler(io.Discard, nil)), func(_ context.Context, r []*kgo.Record) error {
 		bad = append(bad, r...)
 		return quarantineErr
 	})(context.Background(), batch)

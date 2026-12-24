@@ -17,10 +17,10 @@ Phase 1 is in progress. Mark an item complete only after recording its evidence.
 - [x] Kafka positions are committed only after the next step is stored. ([test](../internal/pipeline/pipeline_test.go))
 - [x] Retries and repeated messages never create a second saved row. ([test](../internal/storage/postgres_test.go), [replay check](first-payment.md#what-was-checked))
 - [x] The same ID with different content is reported as an error. ([test](../internal/storage/postgres_test.go))
-- [x] Bad messages go to quarantine and are never dropped. ([screener test](../cmd/screener/main_test.go), [writer test](../cmd/writer/main_test.go), [live check](first-payment.md#what-was-checked))
+- [x] Bad messages go to quarantine and are never dropped. ([screener test](../cmd/screener/main_test.go), [writer test](../internal/writer/writer_test.go), [live check](first-payment.md#what-was-checked))
 - [x] Lookup shows saved, "accepted, processing", quarantined, and not found correctly. ([test](../internal/httpapi/lookup_test.go), [live check](first-payment.md#what-was-checked))
 - [x] Reports return the expected results. ([test](../internal/storage/postgres_test.go), [how to run](first-payment.md#reports))
-- [ ] Backup and restore, and a rebuild from Kafka, work on a small data set.
+- [x] Backup and restore, and a rebuild from Kafka, work on a small data set. ([`make recovery-test`](../scripts/recovery-test.sh), [results](first-payment.md#what-was-checked))
 - [ ] Crashing the API, worker, and writer midway loses nothing and duplicates nothing.
 - [ ] GitHub Actions runs formatting, static checks, and tests.
 
