@@ -15,6 +15,7 @@ make recovery-test # prove that restore and rebuild work
 make crash-test # crash every part during traffic, then check every payment
 make test       # fast tests, no Docker needed
 make test-db   # storage tests against the running PostgreSQL
+make ps        # list the containers and their health
 make logs      # follow the API, screener, and writer
 make db        # open a SQL prompt
 make down      # stop everything and keep the data
@@ -60,6 +61,27 @@ curl "localhost:8080/reports/merchants?run_id=demo&from=2026-12-24T00:00:00Z&to=
 
 The first counts payments by decision. The second totals them by merchant within a time window, busiest first. Both keep currencies apart, because adding rupees to dollars means nothing. Each report covers one run, at most 31 days and 100 merchants, and stops after 5 seconds, so a report can never read without limit ([reports.go](../internal/storage/reports.go)).
 
+## Health checks
+
+Each program answers two questions, because they need different reactions ([health.go](../internal/health/health.go)):
+
+| Address | Question | If the answer is no |
+|---|---|---|
+| `/healthz` | Is it alive? | Restarting it may help |
+| `/readyz` | Can it do its job right now? | Something it needs is down, so wait |
+
+| Program | Port | Ready when it can reach |
+|---|---|---|
+| API | 8080 | Kafka |
+| Screener | 8081, inside its container | Kafka |
+| Writer | 8081, inside its container | Kafka and PostgreSQL |
+
+The API stays ready without PostgreSQL, because it must keep accepting payments. Lookup and reports reply 503 until the database is back.
+
+`make ps` shows the `/readyz` result. Docker Compose only displays it. In phase 3, Kubernetes can use `/healthz` to restart a program and `/readyz` to decide where to send traffic.
+
+One limit: "ready" means that the program can reach what it needs, not that it is keeping up. A slow worker shows as a growing Kafka backlog, which phase 2 will measure.
+
 ## Ideas worth understanding
 
 **1. 202 means Kafka has it.** The API replies only from the callback that Kafka triggers once the write is confirmed. If it replied first, a crash in between would lose a payment that the client believes is safe. If Kafka is too slow, the reply is 504 "unknown", because the payment may still be stored. The client retries with the same ID.
@@ -91,7 +113,7 @@ Retrying a permanent problem would block every payment behind it. Quarantining a
 
 **11. A restored backup is old, and Kafka fills the gap.** A backup knows nothing about payments saved after it was made. The writer's Kafka position does not go back in time with the database, so restoring alone would silently lose them. The [rebuild tool](../cmd/rebuild/main.go) reads every decision from Kafka again, skips what is there, and adds what is missing. It can also fill an empty database. This works only for as long as Kafka keeps the messages, which is 7 days here, so both are needed.
 
-**12. Matching totals prove nothing.** If one payment is lost and another is saved twice, the totals still match. So the checker compares every ID, its content, and its decision in four places: the sender's own record, both Kafka topics, and PostgreSQL. It works each decision out again instead of trusting the saved one. If it cannot look properly, it says INCONCLUSIVE, which is never a pass ([checker.go](../internal/checker/checker.go)).
+**12. Matching totals prove nothing.** If one payment is lost and another is saved twice, the totals still match. So the checker compares every ID, its content, and its decision in four places: the sender's own record, both Kafka topics, and PostgreSQL. It works each decision out again instead of trusting the saved one. If it cannot look properly, or if no payment was confirmed at all, it says INCONCLUSIVE, which is never a pass ([checker.go](../internal/checker/checker.go)).
 
 One limit to know about: a Kafka confirmation means the broker has the record in the operating system's memory, not always on the disk itself. A crashed Kafka process loses nothing, but a power cut on a single machine could. That is why phase 3 uses three copies and requires two to confirm.
 
@@ -101,24 +123,24 @@ One limit to know about: a Kafka confirmation means the broker has the record in
 
 Random kills can miss the riskiest moment, which is after a batch is stored but before the position is committed. So the test also makes the screener and the writer crash exactly there.
 
-Result on 2026-12-24, on an 8 GB M1 MacBook:
+Latest result on 2026-12-24, on an 8 GB M1 MacBook, with revision `fa1d715`:
 
 | Place | Unique payments | Messages or rows |
 |---|---|---|
-| Sent and confirmed with 202 | 9,000 | 13,398 attempts |
+| Sent and confirmed with 202 | 9,000 | 13,350 attempts |
 | Kafka transactions | 9,000 | 9,450 |
-| Kafka decisions | 9,000 | 9,759 |
+| Kafka decisions | 9,000 | 9,699 |
 | PostgreSQL | 9,000 | 9,000 |
 
-**PASS**, with nothing in quarantine. The extra messages show the design working. The sender repeats 450 payments on purpose, and crashes made the screener decide 309 again. PostgreSQL still has each payment once.
+**PASS**, with nothing in quarantine. The extra messages show the design working. The sender repeats 450 payments on purpose, and crashes made the screener decide 249 again. PostgreSQL still has each payment once.
 
-The checker was tested too. In a throwaway copy of the database, one row was deleted, one amount changed, and one decision changed. It reported all three as FAIL. With the writer stopped, it answered INCONCLUSIVE.
+The checker was tested too. In a throwaway copy of the database, one row was deleted, one amount changed, and one decision changed. It reported all three as FAIL. With the writer stopped, it answered INCONCLUSIVE. It gave the same answer for a run where nothing was confirmed.
 
 This covers one crash at a time on one laptop, where each program restarts with its disk intact. Losing a whole server is a phase 3 test.
 
 ## What was checked along the way
 
-On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a time by temporary scripts, before the crash test above existed.
+On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a time by temporary scripts, before the crash test above existed. The three health check rows were added later the same day, without traffic.
 
 | Check | Result |
 |---|---|
@@ -138,6 +160,9 @@ On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a 
 | Lookup after the writer returned | "saved", with the decision |
 | Lookup of a quarantined payment | "accepted, needs attention", with the reason |
 | PostgreSQL down and the API restarted | Payments were still accepted; lookup replied 503 |
+| Kafka frozen, health checks asked | All three programs were alive but not ready, then ready again after Kafka returned; none restarted |
+| PostgreSQL stopped, health checks asked | Only the writer was not ready; the API and screener stayed ready |
+| API given a silent broker as well as the working one | Ready: all brokers are asked at once, so a dead one does not hide the others |
 | Backup restored into a separate database | Identical to the live one: 1,759 payments, 1 conflict, 2 quarantined |
 | One more payment, then backup plus Kafka replay | Identical again, with 1,760 payments |
 | Empty database rebuilt from Kafka alone | Identical, with 1,760 payments |

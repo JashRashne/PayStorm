@@ -22,6 +22,8 @@ Phase 1 is complete. Mark an item complete only after recording its evidence. Th
 - [x] Reports return the expected results. ([test](../internal/storage/postgres_test.go), [how to run](first-payment.md#reports))
 - [x] Backup and restore, and a rebuild from Kafka, work on a small data set. ([`make recovery-test`](../scripts/recovery-test.sh), [results](first-payment.md#what-was-checked-along-the-way))
 - [x] Crashing the API, worker, and writer midway loses nothing and duplicates nothing. ([`make crash-test`](../scripts/crash-test.sh), [result](first-payment.md#the-crash-test))
+- [x] The API, screener, and writer report whether they are alive and ready. ([test](../internal/health/health_test.go), [live check](first-payment.md#what-was-checked-along-the-way))
+- [x] The checker never passes a run where nothing was confirmed. ([test](../internal/checker/checker_test.go))
 - [x] GitHub Actions runs formatting, static checks, and tests. ([workflow](../.github/workflows/checks.yml), [runs](https://github.com/JashRashne/PayStorm/actions))
 
 Evidence: the start command, crash steps, and checker results.

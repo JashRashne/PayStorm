@@ -81,7 +81,7 @@ Keep database code behind one small interface. If tuned PostgreSQL stays well be
 - D: unique IDs in Kafka decisions.
 - P: unique IDs in PostgreSQL.
 
-After traffic stops and the backlog reaches zero, require every ID in H to be in K, and K = D = P, with matching content and correct decisions, and an empty quarantine. K can be larger than H when a reply was lost. To claim every started transaction completed, also require S = K.
+After traffic stops and the backlog reaches zero, require every ID in H to be in K, and K = D = P, with matching content and correct decisions, and an empty quarantine. K can be larger than H when a reply was lost. If H is empty, the check is Inconclusive, because there is nothing to prove. To claim every started transaction completed, also require S = K.
 
 ## References
 

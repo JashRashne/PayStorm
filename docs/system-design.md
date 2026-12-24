@@ -116,6 +116,14 @@ Kill one data server at 20k per second. Two data servers remain, and they still 
 - Keep DigitalOcean's automatic node replacement off. Its documentation does not say how a manually powered-off node behaves, so the rehearsal must show it.
 - Power the server back on and wait for every copy to catch up. Never cause a second failure before that.
 
+## Health checks
+
+Every Go program answers `/healthz` (is it alive?) and `/readyz` (can it reach what it needs?). They run locally today; [How one payment travels](first-payment.md#health-checks) has the details.
+
+- In Kubernetes, use `/healthz` for liveness and `/readyz` for readiness. Never use `/readyz` for liveness: one Kafka problem would restart every healthy copy at once.
+- The API is ready without PostgreSQL, so a database failover does not stop payments from being accepted.
+- A program is ready if any Kafka broker answers, so losing one data server does not take every copy out of service.
+
 ## Capacity check
 
 All figures here are estimates.
