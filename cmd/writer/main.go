@@ -13,12 +13,13 @@ import (
 	"github.com/JashRashne/PayStorm/internal/service"
 	"github.com/JashRashne/PayStorm/internal/storage"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"golang.org/x/sync/errgroup"
 )
 
 func main() { service.Main("writer", run) }
 
 func run(ctx context.Context, log *slog.Logger) error {
-	db, err := storage.OpenPostgres(ctx, service.DatabaseURL(), 1)
+	db, err := storage.OpenPostgres(ctx, service.DatabaseURL(), 2)
 	if err != nil {
 		return err
 	}
@@ -28,12 +29,42 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer client.CloseAllowingRebalance()
-	log.Info("Reading decisions", "event_type", "writer.ready")
+	quarantined, err := kafka.NewWorker(service.Brokers(), "paystorm-quarantine-writer", kafka.QuarantineTopic)
+	if err != nil {
+		return err
+	}
+	defer quarantined.CloseAllowingRebalance()
+	log.Info("Reading decisions and quarantine", "event_type", "writer.ready")
 
-	return pipeline.Run(ctx, log, &pipeline.KafkaSource{Client: client, MaxBatch: 5000},
-		save(db, log, func(ctx context.Context, bad []*kgo.Record) error {
-			return client.ProduceSync(ctx, bad...).FirstErr()
-		}))
+	// Two independent loops. If either one fails, both stop and the program
+	// restarts.
+	loops, ctx := errgroup.WithContext(ctx)
+	loops.Go(func() error {
+		return pipeline.Run(ctx, log, &pipeline.KafkaSource{Client: client, MaxBatch: 5000},
+			save(db, log, func(ctx context.Context, bad []*kgo.Record) error {
+				return client.ProduceSync(ctx, bad...).FirstErr()
+			}))
+	})
+	loops.Go(func() error {
+		return pipeline.Run(ctx, log, &pipeline.KafkaSource{Client: quarantined, MaxBatch: 100},
+			func(ctx context.Context, batch []*kgo.Record) error {
+				return db.SaveQuarantined(ctx, quarantineRows(batch))
+			})
+	})
+	return loops.Wait()
+}
+
+func quarantineRows(batch []*kgo.Record) []storage.Quarantined {
+	rows := make([]storage.Quarantined, len(batch))
+	for i, rec := range batch {
+		topic, partition, offset, from, reason, err := kafka.Origin(rec)
+		if err != nil {
+			// Not written by PayStorm. Keep it anyway, under its own position.
+			topic, partition, offset, from, reason = rec.Topic, rec.Partition, rec.Offset, "unknown", "no source position"
+		}
+		rows[i] = storage.Quarantined{Topic: topic, Partition: partition, Offset: offset, Service: from, Reason: reason, Content: rec.Value}
+	}
+	return rows
 }
 
 // save stores every decision it can and quarantines the rest. It succeeds only

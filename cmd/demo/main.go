@@ -72,8 +72,14 @@ func run(ctx context.Context) error {
 	if decision != string(payment.Review) || amount != tx.AmountMinor {
 		return fmt.Errorf("saved as %s with amount %d", decision, amount)
 	}
-	fmt.Printf("5. The writer saved it to PostgreSQL\n   decision=%s amount_minor=%d, %d ms after the API received it\n\nPASSED: one payment went all the way through.\n",
+	fmt.Printf("5. The writer saved it to PostgreSQL\n   decision=%s amount_minor=%d, %d ms after the API received it\n\n",
 		decision, amount, took.Milliseconds())
+
+	answer, err := lookup(ctx, tx, receipt)
+	if err != nil {
+		return fmt.Errorf("lookup: %w", err)
+	}
+	fmt.Printf("6. Ask the API about it with GET /transactions/{id}\n   %s\n\nPASSED: one payment went all the way through.\n", answer)
 	return nil
 }
 
@@ -100,6 +106,29 @@ func send(ctx context.Context, body []byte) (httpapi.Receipt, []byte, error) {
 	}
 	err = json.Unmarshal(reply, &parsed)
 	return parsed.Receipt, reply, err
+}
+
+func lookup(ctx context.Context, tx payment.Transaction, receipt httpapi.Receipt) ([]byte, error) {
+	url := fmt.Sprintf("%s/transactions/%s?run_id=%s&partition=%d&offset=%d",
+		service.Env("API_URL", "http://localhost:8080"), tx.TransactionID, tx.RunID, receipt.Partition, receipt.Offset)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	var answer httpapi.LookupReply
+	if err := json.Unmarshal(body, &answer); err != nil || answer.Status != httpapi.StatusSaved {
+		return nil, fmt.Errorf("API replied %d: %s", resp.StatusCode, body)
+	}
+	return bytes.TrimSpace(body), nil
 }
 
 // find reads records without joining a consumer group, so it never disturbs

@@ -1,6 +1,6 @@
 # PostgreSQL saving, lookup, and recovery
 
-Status: the table and database writer below run locally ([first slice](first-payment.md)). Lookup, reports, copies, and speed are still planned.
+Status: the table and database writer below run locally ([first slice](first-payment.md)). Lookup works too. Reports, copies, and speed are still planned.
 
 ## Role
 
@@ -34,7 +34,7 @@ Growing lag during the 100k hold is expected and does not fail the run. Missing 
 - Use a unique key on (run_id, transaction_id). Use compact, mostly increasing IDs to keep the index fast.
 - Store the payload hash, account, merchant, amount_minor, currency, decision, reasons, rule version, and timestamps.
 - Keep only the unique index during the run. Add report indexes after catch-up.
-- `GET /transactions/{id}` returns the saved decision. If it is not saved yet, use the receipt from the 202 reply to show "accepted, processing". The [system design](system-design.md) lists every case.
+- `GET /transactions/{id}?run_id=...` returns the saved decision. If it is not saved yet, use the receipt from the 202 reply to show "accepted, processing". The [system design](system-design.md) lists every case.
 - Provide simple reports with bounded queries: counts by decision, and totals by merchant and time window.
 - Leave lookups and reports out of the 100k load, and say so in the results.
 

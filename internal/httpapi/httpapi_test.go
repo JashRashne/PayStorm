@@ -26,7 +26,7 @@ func send(h http.Handler, body string) *httptest.ResponseRecorder {
 }
 
 func newAPI(p publishFunc, pending int, timeout time.Duration) http.Handler {
-	return New(p, pending, timeout, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return New(Config{Publisher: p, MaxPending: pending, Timeout: timeout, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 }
 
 func TestReplyWaitsForKafka(t *testing.T) {

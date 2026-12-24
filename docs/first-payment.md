@@ -9,7 +9,7 @@ You need Docker running. Go is only needed for the tests.
 ```bash
 make up        # build and start everything
 make demo      # send one payment and show it at every stop
-make quarantine  # list messages that could not be processed
+make quarantine # list messages that could not be processed
 make test      # fast tests, no Docker needed
 make test-db   # storage tests against the running PostgreSQL
 make logs      # follow the API, screener, and writer
@@ -27,9 +27,26 @@ make down      # stop everything and keep the data
 | 2 | Kafka `paystorm.transactions` | Keeps the accepted payment on disk, in order | [kafka.go](../internal/kafka/kafka.go) |
 | 3 | Screener | Reads payments, applies the rules, writes decisions to Kafka | [screener](../cmd/screener/main.go), [rules](../internal/screening/screening.go) |
 | 4 | Kafka `paystorm.decisions` | Keeps decisions until the writer is ready | |
-| 5 | Writer | Bulk loads decisions into PostgreSQL | [writer](../cmd/writer/main.go), [postgres.go](../internal/storage/postgres.go) |
+| 5 | Writer | Bulk loads decisions into PostgreSQL, and copies quarantined messages there so they can be looked up | [writer](../cmd/writer/main.go), [postgres.go](../internal/storage/postgres.go) |
+| 6 | API lookup | Answers "what happened to my payment?" | [lookup.go](../internal/httpapi/lookup.go) |
 
 `setup` runs first each time. It creates the topics and tables if they are missing, then exits.
+
+## Look up a payment
+
+Use the ID, the run, and the receipt from the 202 reply:
+
+```bash
+curl "localhost:8080/transactions/<transaction_id>?run_id=<run_id>&partition=<partition>&offset=<offset>"
+```
+
+| Answer | Meaning | How the API knows |
+|---|---|---|
+| `saved` | Finished, with the decision | The row is in PostgreSQL |
+| `needs_attention` | Accepted, but quarantined | The ID is in the `quarantine` table |
+| `processing` | Accepted, not saved yet | The receipt points to this payment in Kafka |
+| `not_found` (404) | Unknown, or not saved yet and no matching receipt | None of the above |
+| `lookup_unavailable` (503) | The API could not check | PostgreSQL or Kafka did not answer |
 
 ## Ideas worth understanding
 
@@ -56,6 +73,10 @@ Retrying a permanent problem would block every payment behind it. Quarantining a
 
 **8. One bad row must not sink its batch.** PostgreSQL saves a batch completely or not at all, so one refused row fails all of them. The writer then splits the batch in half and tries each half, until the bad row is alone. That takes about 25 tries for one bad row among 5,000 (`saveGood` in the [writer](../cmd/writer/main.go)).
 
+**9. A receipt is an address, not a promise.** Kafka cannot search by ID, but it can jump straight to a partition and offset. The receipt makes "accepted, processing" possible without scanning millions of messages. The API still checks that the message there is the same payment, because anyone could send any numbers.
+
+**10. "I don't know" is not "no".** If PostgreSQL is down, lookup says it could not check. Answering "not found" could make a client send the payment again under a new ID.
+
 One limit to know about: a Kafka confirmation means the broker has the record in the operating system's memory, not always on the disk itself. A crashed Kafka process loses nothing, but a power cut on a single machine could. That is why phase 3 uses three copies and requires two to confirm.
 
 ## What was checked
@@ -76,6 +97,10 @@ On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a 
 | Decision that PostgreSQL refuses, sent during traffic | Quarantined by the writer; the same 200 payments were saved |
 | PostgreSQL killed and restarted at once | Retries covered it without a writer restart; all 200 saved |
 | PostgreSQL down for about 9 seconds | The writer restarted 6 times, then saved all 200; nothing went to quarantine |
+| Lookup with the writer stopped | "accepted, processing" with the right receipt; "not found" without one, or with another payment's receipt |
+| Lookup after the writer returned | "saved", with the decision |
+| Lookup of a quarantined payment | "accepted, needs attention", with the reason |
+| PostgreSQL down and the API restarted | Payments were still accepted; lookup replied 503 |
 
 The first screener kill had not recovered after 30 seconds. Kafka waits for a silent worker before giving its partitions to another, 45 seconds by default. The timeout is now 10 seconds, and the screener, writer, and API results above were measured with it.
 
@@ -84,4 +109,4 @@ Memory in use while idle was about 375 MB across all containers, most of it Kafk
 ## Not built yet
 
 - Sending a fixed message from quarantine back through the system. For now, `make quarantine` only lists them.
-- Lookup, reports, backup and restore, the checker, the repeatable crash test, and GitHub Actions.
+- Reports, backup and restore, the checker, the repeatable crash test, and GitHub Actions.

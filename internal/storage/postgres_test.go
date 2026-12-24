@@ -25,7 +25,7 @@ func TestSaveIsSafeToRepeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(db.Close) // runs last, after the cleanups below that still need it
 
 	run := fmt.Sprintf("test-%d", time.Now().UnixNano())
 	// Negative offsets cannot clash with real Kafka positions.
@@ -66,6 +66,35 @@ func TestSaveIsSafeToRepeat(t *testing.T) {
 	bad.Reasons = []string{"\x00"}
 	if _, err := db.Save(ctx, []Row{row(4, 400, 5), bad}); !errors.Is(err, ErrBadRow) {
 		t.Errorf("bad row: got %v, want ErrBadRow", err)
+	}
+
+	lookup, err := OpenReader(ctx, url, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lookup.Close()
+	found, err := lookup.FindPayment(ctx, run, batch[0].TransactionID)
+	if err != nil || found == nil || found.AmountMinor != 100 || found.Decision != "ALLOW" || !found.EventTime.Equal(batch[0].EventTime) {
+		t.Errorf("lookup of a saved payment: %+v, %v", found, err)
+	}
+	if missing, err := lookup.FindPayment(ctx, run, bad.TransactionID); missing != nil || err != nil {
+		t.Errorf("lookup of an unsaved payment: %+v, %v", missing, err)
+	}
+
+	t.Cleanup(func() { _, _ = db.pool.Exec(ctx, "DELETE FROM quarantine WHERE source_topic = $1", run) })
+	message := fmt.Appendf(nil, `{"run_id":%q,"transaction_id":%q,"reasons":["\\u0000"]}`, run, bad.TransactionID)
+	items := []Quarantined{
+		{Topic: run, Offset: 1, Service: "writer", Reason: "has a \x00 and \xff", Content: message},
+		{Topic: run, Offset: 2, Service: "screener", Reason: "not json", Content: []byte("\x00\xff")},
+	}
+	for range 2 { // the second time must change nothing
+		if err := db.SaveQuarantined(ctx, items); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q, err := lookup.FindQuarantined(ctx, run, bad.TransactionID)
+	if err != nil || q == nil || q.Offset != 1 || string(q.Content) != string(message) {
+		t.Errorf("lookup of a quarantined payment: %+v, %v", q, err)
 	}
 
 	var saved, conflicts, amount int64

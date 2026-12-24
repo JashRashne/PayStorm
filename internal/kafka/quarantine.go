@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"errors"
 	"log/slog"
 	"strconv"
 
@@ -32,6 +33,17 @@ func QuarantineRecord(service string, src *kgo.Record, reason error) *kgo.Record
 			{Key: HeaderReason, Value: []byte(reason.Error())},
 		},
 	}
+}
+
+// Origin reads back where a quarantined message came from.
+func Origin(rec *kgo.Record) (topic string, partition int32, offset int64, service, reason string, err error) {
+	h := make(map[string]string, len(rec.Headers))
+	for _, header := range rec.Headers {
+		h[header.Key] = string(header.Value)
+	}
+	p, err1 := strconv.ParseInt(h[HeaderPartition], 10, 32)
+	offset, err2 := strconv.ParseInt(h[HeaderOffset], 10, 64)
+	return h[HeaderTopic], int32(p), offset, h[HeaderService], h[HeaderReason], errors.Join(err1, err2)
 }
 
 func LogQuarantined(log *slog.Logger, src *kgo.Record, reason error) {

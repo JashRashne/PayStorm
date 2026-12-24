@@ -37,19 +37,38 @@ type errorReply struct {
 	Message string `json:"message"`
 }
 
-type server struct {
-	pub     Publisher
-	slots   chan struct{}
-	timeout time.Duration
-	log     *slog.Logger
+type Config struct {
+	Publisher Publisher
+	DB        Database
+	Receipts  ReceiptReader
+	// MaxPending limits how many payments may wait for Kafka at once, so
+	// overload turns into quick 503s, not full memory.
+	MaxPending int
+	Timeout    time.Duration
+	Log        *slog.Logger
 }
 
-// New builds the HTTP handler. maxPending limits how many payments may wait
-// for Kafka at once, so overload turns into quick 503s, not full memory.
-func New(pub Publisher, maxPending int, timeout time.Duration, log *slog.Logger) http.Handler {
-	s := &server{pub: pub, slots: make(chan struct{}, maxPending), timeout: timeout, log: log}
+const maxLookups = 16
+
+type server struct {
+	pub      Publisher
+	db       Database
+	receipts ReceiptReader
+	slots    chan struct{}
+	lookups  chan struct{}
+	timeout  time.Duration
+	log      *slog.Logger
+}
+
+// New builds the HTTP handler.
+func New(c Config) http.Handler {
+	s := &server{
+		pub: c.Publisher, db: c.DB, receipts: c.Receipts, timeout: c.Timeout, log: c.Log,
+		slots: make(chan struct{}, c.MaxPending), lookups: make(chan struct{}, maxLookups),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /transactions", s.accept)
+	mux.HandleFunc("GET /transactions/{id}", s.lookup)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

@@ -11,6 +11,7 @@ import (
 	"github.com/JashRashne/PayStorm/internal/httpapi"
 	"github.com/JashRashne/PayStorm/internal/kafka"
 	"github.com/JashRashne/PayStorm/internal/service"
+	"github.com/JashRashne/PayStorm/internal/storage"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -34,10 +35,22 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer client.Close()
+	db, err := storage.OpenReader(ctx, service.DatabaseURL(), 4)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 
 	srv := &http.Server{
-		Addr:              service.Env("API_ADDR", ":8080"),
-		Handler:           httpapi.New(publisher{client}, maxPending, 5*time.Second, log),
+		Addr: service.Env("API_ADDR", ":8080"),
+		Handler: httpapi.New(httpapi.Config{
+			Publisher:  publisher{client},
+			DB:         db,
+			Receipts:   kafka.Receipts{Brokers: service.Brokers(), Client: client},
+			MaxPending: maxPending,
+			Timeout:    5 * time.Second,
+			Log:        log,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

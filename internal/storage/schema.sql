@@ -30,3 +30,19 @@ CREATE TABLE IF NOT EXISTS conflicts (
     recorded_at     timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (kafka_partition, kafka_offset)
 );
+
+-- A searchable copy of the quarantine topic. The IDs are empty when the message
+-- was too broken to read them.
+CREATE TABLE IF NOT EXISTS quarantine (
+    source_topic     text        NOT NULL,
+    source_partition integer     NOT NULL,
+    source_offset    bigint      NOT NULL,
+    service          text        NOT NULL,
+    reason           text        NOT NULL,
+    content          bytea       NOT NULL,
+    run_id           text,
+    transaction_id   uuid,
+    recorded_at      timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (source_topic, source_partition, source_offset)
+);
+CREATE INDEX IF NOT EXISTS quarantine_by_id ON quarantine (run_id, transaction_id);

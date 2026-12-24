@@ -145,6 +145,23 @@ func DecodeDecision(b []byte) (Decision, error) {
 	return d, nil
 }
 
+// ValidIDs reports whether both parts of a payment's identity are well formed.
+func ValidIDs(runID, transactionID string) bool {
+	return validName(runID) && validUUID(transactionID)
+}
+
+// IDsIn finds the identity in a message that may be broken in other ways.
+func IDsIn(message []byte) (runID, transactionID string, ok bool) {
+	var ids struct {
+		RunID         string `json:"run_id"`
+		TransactionID string `json:"transaction_id"`
+	}
+	if json.Unmarshal(message, &ids) != nil || !ValidIDs(ids.RunID, ids.TransactionID) {
+		return "", "", false
+	}
+	return ids.RunID, ids.TransactionID, true
+}
+
 func validCurrency(c string) bool {
 	return c == "INR" || c == "USD" || c == "EUR" || c == "GBP"
 }

@@ -63,6 +63,9 @@ The 202 reply includes a receipt with the transaction's Kafka partition and offs
 | Not saved, and the receipt points to a matching transaction in Kafka | "accepted, processing" |
 | In quarantine | "accepted, needs attention" |
 | Not saved and no valid receipt | "not found or not saved yet" |
+| PostgreSQL or Kafka cannot be reached | An error, never "not found" |
+
+The database writer copies the quarantine topic into a small PostgreSQL table, so that lookup can search it by ID.
 
 ## Kafka
 
