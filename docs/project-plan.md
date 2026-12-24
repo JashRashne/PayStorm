@@ -1,6 +1,6 @@
 # PayStorm: three-phase plan
 
-Status: plan agreed; nothing is built. No capacity, scaling, or recovery result has been verified yet.
+Status: phase 1 in progress. The [first slice](first-payment.md) (steps 1 to 6) works on the laptop. No capacity or scaling result, and no recovery from a lost server, has been verified yet.
 
 This file is the requirements and progress roadmap. The [system design](system-design.md) and the [PostgreSQL](postgresql.md), [live benchmark](live-benchmark.md), [logging](logging.md), and [evidence](demo-checklist.md) documents hold the details. Sizes, times, and costs marked "estimate" stay estimates until they are measured.
 
@@ -56,7 +56,7 @@ The final run is screen-recorded for a YouTube video that explains the project.
 | Node Exporter and Kafka JMX Exporter | Server and Kafka metrics | Phase 3 |
 | Shell scripts and doctl | Setup, export, shutdown, and cost limits | Phase 2 |
 
-Pin compatible versions before using each one.
+Pin compatible versions before using each one. Pinned so far: Go 1.26, Kafka 4.3.2, PostgreSQL 18.7, franz-go 1.22.5 (Kafka client), and pgx 5.13.0 (PostgreSQL client).
 
 ## Spending rules
 
@@ -83,7 +83,7 @@ Using cheaper shared servers for the first rehearsal and keeping both rehearsals
 - [x] Agree the plan and update these documents.
 - [x] Check account limits: 10 servers (8 needed), 2 TB of volumes (600 GB needed), and load balancers all fit.
 - [ ] Check that the 4 and 8 vCPU CPU-Optimized sizes can be selected. Do this before the phase 2 cloud session.
-- [ ] The project owner gives a separate go-ahead to start building.
+- [x] The project owner gives a separate go-ahead to start building (2026-12-24).
 
 ## Phase 1: Make it correct (MacBook, $0)
 

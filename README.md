@@ -2,7 +2,18 @@
 
 A distributed payment-screening system in Go. It accepts synthetic transactions, stores them safely in Kafka, screens them, and saves every one to PostgreSQL.
 
-**Status: plan agreed, nothing built yet. No speed, scaling, or recovery result has been verified.**
+**Status: phase 1 in progress. One payment goes all the way from the API to PostgreSQL on a laptop. No speed or scaling result, and no recovery from a lost server, has been verified.**
+
+## Try it
+
+With Docker running:
+
+```bash
+make up
+make demo
+```
+
+[How one payment travels](docs/first-payment.md) explains what happens and why.
 
 ## What it aims to show
 
@@ -51,6 +62,7 @@ Go, Kafka, PostgreSQL, Docker Compose, Kubernetes (DigitalOcean managed), KEDA, 
 
 - [Three-phase plan](docs/project-plan.md)
 - [System design](docs/system-design.md)
+- [How one payment travels](docs/first-payment.md) (what is built so far)
 - [PostgreSQL saving, lookup, and recovery](docs/postgresql.md)
 - [Final run and live screen](docs/live-benchmark.md)
 - [Logging](docs/logging.md)

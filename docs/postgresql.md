@@ -1,6 +1,6 @@
 # PostgreSQL saving, lookup, and recovery
 
-Status: planned. Nothing here is built or measured yet.
+Status: the table and database writer below run locally ([first slice](first-payment.md)). Lookup, reports, copies, and speed are still planned.
 
 ## Role
 
@@ -43,7 +43,7 @@ Growing lag during the 100k hold is expected and does not fail the run. Missing 
 1. Read a batch of decisions from Kafka.
 2. Bulk load it with `COPY` into a staging table.
 3. Insert into the main table, skipping identical transactions that are already there.
-4. Compare content for skipped rows, and record any conflict.
+4. Compare content for skipped rows, and record any conflict in the `conflicts` table. The first version stays in the main table.
 5. Commit in PostgreSQL, then commit the Kafka position.
 
 If the writer crashes between the last two steps, it repeats the batch safely. This is at-least-once delivery with duplicate-safe saves, not one transaction across Kafka and PostgreSQL.

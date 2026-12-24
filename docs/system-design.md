@@ -1,6 +1,6 @@
 # PayStorm system design
 
-Status: planned. Nothing here is built or measured yet. Numbers marked "estimate" need checking in phase 2.
+Status: the API, screening worker, and database writer run locally ([first slice](first-payment.md)). Everything else here is planned, and nothing is measured at load yet. Numbers marked "estimate" need checking in phase 2.
 
 ## Architecture
 
@@ -46,6 +46,8 @@ DigitalOcean manages the Kubernetes control plane, so its internal elections are
 
 Each HTTP request carries one transaction of about 256 bytes, over reused HTTP/1.1 connections in the private network. Fields are run_id, transaction_id, account_id, merchant_id, currency, amount_minor (whole number), event time, and rule version. Record the transport and security settings with every result.
 
+- transaction_id is a UUID chosen by the client, so a retry can reuse it. Use UUIDv7, which starts with the time and keeps the database index fast.
+- Messages are JSON for now, which is easy to read while learning. Phase 2 measures whether a smaller format is worth it.
 - Validate size and format before publishing, and return clear validation or overload errors.
 - Return 202 only after Kafka has the transaction on at least two servers. It means accepted, not saved.
 - Limit pending work, timeouts, and retries so overload cannot use up memory.

@@ -1,22 +1,22 @@
 # Progress and evidence checklist
 
-Nothing has been built or measured yet. Mark an item complete only after recording its evidence. The [three-phase plan](project-plan.md) gives the order.
+Phase 1 is in progress. Mark an item complete only after recording its evidence. The [three-phase plan](project-plan.md) gives the order.
 
 ## Before building
 
 - [x] Plan agreed and documents updated.
 - [x] Account limits checked: 10 servers, 2 TB of volumes, and load balancers fit the plan.
 - [ ] CPU-Optimized 4 and 8 vCPU sizes can be selected (needed by the phase 2 cloud session).
-- [ ] The project owner has given the go-ahead to build.
+- [x] The project owner has given the go-ahead to build (2026-12-24).
 
 ## Phase 1: correct
 
-- [ ] One transaction goes from the API through Kafka and screening to PostgreSQL.
-- [ ] The API returns 202 only after Kafka stores the transaction.
-- [ ] Screening gives the expected, versioned decisions.
-- [ ] Kafka positions are committed only after the next step is stored.
-- [ ] Retries and repeated messages never create a second saved row.
-- [ ] The same ID with different content is reported as an error.
+- [x] One transaction goes from the API through Kafka and screening to PostgreSQL. ([`make demo`](first-payment.md))
+- [x] The API returns 202 only after Kafka stores the transaction. ([test](../internal/httpapi/httpapi_test.go), [frozen Kafka check](first-payment.md#what-was-checked))
+- [x] Screening gives the expected, versioned decisions. ([test](../internal/screening/screening_test.go))
+- [x] Kafka positions are committed only after the next step is stored. ([test](../internal/pipeline/pipeline_test.go))
+- [x] Retries and repeated messages never create a second saved row. ([test](../internal/storage/postgres_test.go), [replay check](first-payment.md#what-was-checked))
+- [x] The same ID with different content is reported as an error. ([test](../internal/storage/postgres_test.go))
 - [ ] Bad messages go to quarantine and are never dropped.
 - [ ] Lookup shows saved, "accepted, processing", quarantined, and not found correctly.
 - [ ] Reports return the expected results.

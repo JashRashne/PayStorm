@@ -1,6 +1,6 @@
 # Logging and transaction proof
 
-Status: planned; nothing is deployed yet.
+Status: the Go services write structured JSON logs locally. Central logs are planned.
 
 ## When each part arrives
 
