@@ -19,7 +19,7 @@ Phase 1 is in progress. Mark an item complete only after recording its evidence.
 - [x] The same ID with different content is reported as an error. ([test](../internal/storage/postgres_test.go))
 - [x] Bad messages go to quarantine and are never dropped. ([screener test](../cmd/screener/main_test.go), [writer test](../cmd/writer/main_test.go), [live check](first-payment.md#what-was-checked))
 - [x] Lookup shows saved, "accepted, processing", quarantined, and not found correctly. ([test](../internal/httpapi/lookup_test.go), [live check](first-payment.md#what-was-checked))
-- [ ] Reports return the expected results.
+- [x] Reports return the expected results. ([test](../internal/storage/postgres_test.go), [how to run](first-payment.md#reports))
 - [ ] Backup and restore, and a rebuild from Kafka, work on a small data set.
 - [ ] Crashing the API, worker, and writer midway loses nothing and duplicates nothing.
 - [ ] GitHub Actions runs formatting, static checks, and tests.

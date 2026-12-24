@@ -11,11 +11,13 @@ import (
 	"github.com/JashRashne/PayStorm/internal/storage"
 )
 
-// Database answers questions about payments that reached PostgreSQL. Both
+// Database answers questions about payments that reached PostgreSQL. The Find
 // methods return nil when there is no such payment.
 type Database interface {
 	FindPayment(ctx context.Context, runID, transactionID string) (*storage.SavedPayment, error)
 	FindQuarantined(ctx context.Context, runID, transactionID string) (*storage.Quarantined, error)
+	DecisionTotals(ctx context.Context, runID string) ([]storage.DecisionTotal, error)
+	MerchantTotals(ctx context.Context, runID string, from, to time.Time, limit int) ([]storage.MerchantTotal, error)
 }
 
 // ReceiptReader returns the message at one place in the transactions topic, or

@@ -145,6 +145,9 @@ func DecodeDecision(b []byte) (Decision, error) {
 	return d, nil
 }
 
+// ValidRunID reports whether a run_id is well formed.
+func ValidRunID(runID string) bool { return validName(runID) }
+
 // ValidIDs reports whether both parts of a payment's identity are well formed.
 func ValidIDs(runID, transactionID string) bool {
 	return validName(runID) && validUUID(transactionID)

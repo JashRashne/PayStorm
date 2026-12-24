@@ -27,6 +27,34 @@ func (f fakeDB) FindQuarantined(context.Context, string, string) (*storage.Quara
 	return f.quarantined, f.err
 }
 
+func (f fakeDB) DecisionTotals(context.Context, string) ([]storage.DecisionTotal, error) {
+	return []storage.DecisionTotal{{Decision: "ALLOW", Payments: 3}}, f.err
+}
+func (f fakeDB) MerchantTotals(_ context.Context, _ string, _, _ time.Time, limit int) ([]storage.MerchantTotal, error) {
+	return []storage.MerchantTotal{{Payments: int64(limit)}}, f.err
+}
+
+func TestReports(t *testing.T) {
+	const window = "&from=2026-12-24T00:00:00Z&to=2026-12-25T00:00:00Z"
+	for path, want := range map[string]int{
+		"/reports/decisions?run_id=r1":                                                   200,
+		"/reports/decisions":                                                             400,
+		"/reports/merchants?run_id=r1" + window:                                          200,
+		"/reports/merchants?run_id=r1" + window + "&limit=100":                           200,
+		"/reports/merchants?run_id=r1" + window + "&limit=101":                           400,
+		"/reports/merchants?run_id=r1":                                                   400,
+		"/reports/merchants?run_id=r1&from=2026-12-25T00:00:00Z&to=2026-12-24T00:00:00Z": 400,
+		"/reports/merchants?run_id=r1&from=2026-01-01T00:00:00Z&to=2026-12-24T00:00:00Z": 400,
+	} {
+		h := New(Config{DB: fakeDB{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != want {
+			t.Errorf("%s: got %d %s", path, w.Code, w.Body)
+		}
+	}
+}
+
 type fakeTopic struct {
 	message string
 	err     error

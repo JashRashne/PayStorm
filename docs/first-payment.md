@@ -48,6 +48,15 @@ curl "localhost:8080/transactions/<transaction_id>?run_id=<run_id>&partition=<pa
 | `not_found` (404) | Unknown, or not saved yet and no matching receipt | None of the above |
 | `lookup_unavailable` (503) | The API could not check | PostgreSQL or Kafka did not answer |
 
+## Reports
+
+```bash
+curl "localhost:8080/reports/decisions?run_id=demo"
+curl "localhost:8080/reports/merchants?run_id=demo&from=2026-12-24T00:00:00Z&to=2026-12-25T00:00:00Z&limit=10"
+```
+
+The first counts payments by decision. The second totals them by merchant within a time window, busiest first. Both keep currencies apart, because adding rupees to dollars means nothing. Each report covers one run, at most 31 days and 100 merchants, and stops after 5 seconds, so a report can never read without limit ([reports.go](../internal/storage/reports.go)).
+
 ## Ideas worth understanding
 
 **1. 202 means Kafka has it.** The API replies only from the callback that Kafka triggers once the write is confirmed. If it replied first, a crash in between would lose a payment that the client believes is safe. If Kafka is too slow, the reply is 504 "unknown", because the payment may still be stored. The client retries with the same ID.
@@ -109,4 +118,4 @@ Memory in use while idle was about 375 MB across all containers, most of it Kafk
 ## Not built yet
 
 - Sending a fixed message from quarantine back through the system. For now, `make quarantine` only lists them.
-- Reports, backup and restore, the checker, the repeatable crash test, and GitHub Actions.
+- Backup and restore, the checker, the repeatable crash test, and GitHub Actions.

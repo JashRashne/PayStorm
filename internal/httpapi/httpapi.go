@@ -48,7 +48,10 @@ type Config struct {
 	Log        *slog.Logger
 }
 
-const maxLookups = 16
+const (
+	maxLookups = 16
+	maxReports = 2
+)
 
 type server struct {
 	pub      Publisher
@@ -56,6 +59,7 @@ type server struct {
 	receipts ReceiptReader
 	slots    chan struct{}
 	lookups  chan struct{}
+	reports  chan struct{}
 	timeout  time.Duration
 	log      *slog.Logger
 }
@@ -65,10 +69,13 @@ func New(c Config) http.Handler {
 	s := &server{
 		pub: c.Publisher, db: c.DB, receipts: c.Receipts, timeout: c.Timeout, log: c.Log,
 		slots: make(chan struct{}, c.MaxPending), lookups: make(chan struct{}, maxLookups),
+		reports: make(chan struct{}, maxReports),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /transactions", s.accept)
 	mux.HandleFunc("GET /transactions/{id}", s.lookup)
+	mux.HandleFunc("GET /reports/decisions", s.decisionReport)
+	mux.HandleFunc("GET /reports/merchants", s.merchantReport)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

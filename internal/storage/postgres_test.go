@@ -81,6 +81,20 @@ func TestSaveIsSafeToRepeat(t *testing.T) {
 		t.Errorf("lookup of an unsaved payment: %+v, %v", missing, err)
 	}
 
+	// Saved so far: IDs 1, 2, 3 with amounts 100, 200, 300, all ALLOW and INR.
+	at := batch[0].EventTime
+	decisions, err := lookup.DecisionTotals(ctx, run)
+	if err != nil || len(decisions) != 1 || decisions[0] != (DecisionTotal{"ALLOW", "INR", 3, 600}) {
+		t.Errorf("decision totals: %+v, %v", decisions, err)
+	}
+	merchants, err := lookup.MerchantTotals(ctx, run, at, at.Add(time.Second), 10)
+	if err != nil || len(merchants) != 1 || merchants[0] != (MerchantTotal{"mer_1", "INR", 3, 600, 0}) {
+		t.Errorf("merchant totals: %+v, %v", merchants, err)
+	}
+	if none, err := lookup.MerchantTotals(ctx, run, at.Add(-time.Second), at, 10); err != nil || len(none) != 0 {
+		t.Errorf("the end of a window must be excluded: %+v, %v", none, err)
+	}
+
 	t.Cleanup(func() { _, _ = db.pool.Exec(ctx, "DELETE FROM quarantine WHERE source_topic = $1", run) })
 	message := fmt.Appendf(nil, `{"run_id":%q,"transaction_id":%q,"reasons":["\\u0000"]}`, run, bad.TransactionID)
 	items := []Quarantined{
