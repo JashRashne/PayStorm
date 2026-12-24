@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/JashRashne/PayStorm/internal/health"
 	"github.com/JashRashne/PayStorm/internal/httpapi"
 	"github.com/JashRashne/PayStorm/internal/kafka"
 	"github.com/JashRashne/PayStorm/internal/service"
@@ -50,6 +51,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 			MaxPending: maxPending,
 			Timeout:    5 * time.Second,
 			Log:        log,
+			// Not PostgreSQL: the API must keep accepting payments without it.
+			Checks: health.Checks{
+				"kafka": func(ctx context.Context) error { return kafka.Ping(ctx, client) },
+			},
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

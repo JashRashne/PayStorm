@@ -73,3 +73,28 @@ func TestMatchingTotalsAreNotEnough(t *testing.T) {
 		t.Error("a swapped payment went unnoticed")
 	}
 }
+
+func TestVerdict(t *testing.T) {
+	nothing := func() Input {
+		return Input{Started: map[string]string{"a": "h1"}, Transactions: NewFacts(), Decisions: NewFacts(), Saved: NewFacts()}
+	}
+	damaged := healthy()
+	delete(damaged.Saved.ByID, "a")
+	// No reply arrived, but a payment was accepted and then lost.
+	unconfirmedLoss := nothing()
+	unconfirmedLoss.Transactions.Add("a", Fact{"h1", "ALLOW"})
+
+	for name, c := range map[string]struct {
+		in   Input
+		want Verdict
+	}{
+		"healthy":                       {healthy(), Pass},
+		"damaged":                       {damaged, Fail},
+		"nothing confirmed":             {nothing(), Inconclusive},
+		"nothing confirmed, but damage": {unconfirmedLoss, Fail},
+	} {
+		if got, problems := Judge(c.in); got != c.want {
+			t.Errorf("%s: got %s %v, want %s", name, got, problems, c.want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/JashRashne/PayStorm/internal/health"
 	"github.com/JashRashne/PayStorm/internal/kafka"
 	"github.com/JashRashne/PayStorm/internal/payment"
 	"github.com/JashRashne/PayStorm/internal/pipeline"
@@ -23,6 +24,13 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer client.CloseAllowingRebalance()
+	stopHealth, err := health.Serve(service.HealthAddr(), log, health.Checks{
+		"kafka": func(ctx context.Context) error { return kafka.Ping(ctx, client) },
+	})
+	if err != nil {
+		return err
+	}
+	defer stopHealth()
 	log.Info("Reading transactions", "event_type", "screener.ready")
 
 	return pipeline.Run(ctx, log, &pipeline.KafkaSource{Client: client, MaxBatch: 5000},

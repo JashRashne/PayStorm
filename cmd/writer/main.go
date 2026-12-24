@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/JashRashne/PayStorm/internal/health"
 	"github.com/JashRashne/PayStorm/internal/kafka"
 	"github.com/JashRashne/PayStorm/internal/pipeline"
 	"github.com/JashRashne/PayStorm/internal/service"
@@ -17,7 +18,9 @@ import (
 func main() { service.Main("writer", run) }
 
 func run(ctx context.Context, log *slog.Logger) error {
-	db, err := storage.OpenPostgres(ctx, service.DatabaseURL(), 2)
+	// One connection for each loop, and one so that a health check never waits
+	// for a busy loop.
+	db, err := storage.OpenPostgres(ctx, service.DatabaseURL(), 3)
 	if err != nil {
 		return err
 	}
@@ -32,6 +35,14 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer quarantined.CloseAllowingRebalance()
+	stopHealth, err := health.Serve(service.HealthAddr(), log, health.Checks{
+		"kafka":      func(ctx context.Context) error { return kafka.Ping(ctx, client) },
+		"postgresql": db.Ping,
+	})
+	if err != nil {
+		return err
+	}
+	defer stopHealth()
 	log.Info("Reading decisions and quarantine", "event_type", "writer.ready")
 
 	// Two independent loops. If either one fails, both stop and the program

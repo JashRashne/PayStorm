@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/JashRashne/PayStorm/internal/health"
 	"github.com/JashRashne/PayStorm/internal/kafka"
 	"github.com/JashRashne/PayStorm/internal/payment"
 	"github.com/JashRashne/PayStorm/internal/screening"
@@ -46,6 +47,7 @@ type Config struct {
 	MaxPending int
 	Timeout    time.Duration
 	Log        *slog.Logger
+	Checks     health.Checks
 }
 
 const (
@@ -76,9 +78,7 @@ func New(c Config) http.Handler {
 	mux.HandleFunc("GET /transactions/{id}", s.lookup)
 	mux.HandleFunc("GET /reports/decisions", s.decisionReport)
 	mux.HandleFunc("GET /reports/merchants", s.merchantReport)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
+	health.Register(mux, c.Checks)
 	return mux
 }
 

@@ -20,6 +20,13 @@ x-service: &service
   depends_on:
     setup:
       condition: service_completed_successfully
+  # Docker only shows the result in `make ps`. It does not restart anything.
+  healthcheck: &ready
+    test: ["CMD", "/app/health", "http://127.0.0.1:8081/readyz"]
+    interval: 5s
+    timeout: 5s
+    retries: 2
+    start_period: 10s
 
 services:
   kafka:
@@ -82,6 +89,9 @@ services:
     <<: *service
     command: ["/app/api"]
     ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "/app/health", "http://127.0.0.1:8080/readyz"]
 
   screener:
     <<: *service

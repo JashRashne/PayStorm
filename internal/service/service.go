@@ -72,6 +72,9 @@ func EnvInt(key string, fallback int) (int, error) {
 
 func Brokers() []string { return strings.Split(Env("KAFKA_BROKERS", "localhost:9092"), ",") }
 
+// HealthAddr is where programs without an HTTP server answer health checks.
+func HealthAddr() string { return Env("HEALTH_ADDR", ":8081") }
+
 func DatabaseURL() string {
 	return Env("DATABASE_URL", "postgres://paystorm:paystorm@localhost:5433/paystorm")
 }

@@ -42,15 +42,19 @@ func main() {
 	fmt.Printf("  PostgreSQL       %6d rows\n", in.Saved.Messages)
 	fmt.Printf("  quarantined      %6d\n", in.Quarantined)
 
-	problems := checker.Check(in)
-	if len(problems) > 0 {
+	switch verdict, problems := checker.Judge(in); verdict {
+	case checker.Pass:
+		fmt.Println("PASS: every confirmed payment was saved once, with the right content and decision")
+	case checker.Fail:
 		fmt.Println("FAIL")
 		for _, p := range problems {
 			fmt.Println("  -", p)
 		}
 		os.Exit(1)
+	default:
+		fmt.Println("INCONCLUSIVE: no payment was confirmed, so there is nothing to prove")
+		os.Exit(2)
 	}
-	fmt.Println("PASS: every confirmed payment was saved once, with the right content and decision")
 }
 
 func collect(runID, dir string, wait time.Duration) (checker.Input, error) {
@@ -109,11 +113,13 @@ func collect(runID, dir string, wait time.Duration) (checker.Input, error) {
 	}
 
 	// A quarantined message counts against this run if it names the run, or if
-	// it is too broken to name any run and arrived after this one began.
+	// it is too broken to name any run and arrived after this one began. If
+	// nothing from this run is in Kafka, there is no start time to compare with,
+	// and older messages must not be blamed on it. Such a run can never pass.
 	err = kafka.ReadAll(ctx, service.Brokers(), kafka.QuarantineTopic, func(batch []*kgo.Record) error {
 		for _, rec := range batch {
 			run, _, ok := payment.IDsIn(rec.Value)
-			if run == runID || !ok && !rec.Timestamp.Before(first) {
+			if run == runID || !ok && !first.IsZero() && !rec.Timestamp.Before(first) {
 				in.Quarantined++
 			}
 		}

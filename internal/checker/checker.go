@@ -59,7 +59,30 @@ func (p Problem) String() string {
 	return s
 }
 
-// Check returns every broken rule. An empty list means the run passed.
+// Verdict is the checker's answer. Only Pass is good news.
+type Verdict string
+
+const (
+	Pass         Verdict = "PASS"
+	Fail         Verdict = "FAIL"
+	Inconclusive Verdict = "INCONCLUSIVE"
+)
+
+// Judge turns the comparison into a verdict. A run where nothing was confirmed
+// has nothing to compare, so finding no problem there proves nothing. Damage
+// that was found still counts as a failure.
+func Judge(in Input) (Verdict, []Problem) {
+	if problems := Check(in); len(problems) > 0 {
+		return Fail, problems
+	}
+	if len(in.Confirmed) == 0 {
+		return Inconclusive, nil
+	}
+	return Pass, nil
+}
+
+// Check returns every broken rule. An empty list is not a pass on its own; ask
+// Judge for the verdict.
 func Check(in Input) []Problem {
 	var problems []Problem
 	report := func(what string, ids []string) {

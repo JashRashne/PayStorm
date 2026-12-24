@@ -97,6 +97,9 @@ func OpenPostgres(ctx context.Context, url string, maxConns int32) (*Postgres, e
 
 func (p *Postgres) Close() { p.pool.Close() }
 
+// Ping reports whether PostgreSQL answers.
+func (p *Postgres) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }
+
 // Save bulk loads the batch with COPY, then moves the new rows into the main
 // table. It is one database transaction, so a crash leaves all of it or none.
 func (p *Postgres) Save(ctx context.Context, rows []Row) (Result, error) {
