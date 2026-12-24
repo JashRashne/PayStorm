@@ -22,5 +22,6 @@ The user asked that this folder stay aligned with the latest agreed project plan
 
 ## Git
 
+- Commit and push directly to `main`. Do not create separate branches.
 - Commits and pushes use only the user's own identity.
 - Never add an AI assistant as author, co-author, or collaborator, and never mention one in commit messages or pull requests.
