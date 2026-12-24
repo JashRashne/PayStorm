@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -65,6 +66,10 @@ func runBatch(ctx context.Context, log *slog.Logger, src Source, handle Handle, 
 	defer cancel()
 	if err := withRetries(ctx, log, func() error { return handle(ctx, batch) }); err != nil {
 		return fmt.Errorf("store batch: %w", err)
+	}
+	if os.Getenv("CRASH_BEFORE_COMMIT") == "1" { // only the crash test sets this
+		log.Error("Crashing on purpose", "event_type", "pipeline.test_crash", "batch", len(batch))
+		os.Exit(3)
 	}
 	if err := src.Commit(ctx, batch); err != nil {
 		return fmt.Errorf("commit position: %w", err)

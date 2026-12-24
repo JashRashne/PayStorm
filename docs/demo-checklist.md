@@ -1,6 +1,6 @@
 # Progress and evidence checklist
 
-Phase 1 is in progress. Mark an item complete only after recording its evidence. The [three-phase plan](project-plan.md) gives the order.
+Phase 1 is complete. Mark an item complete only after recording its evidence. The [three-phase plan](project-plan.md) gives the order.
 
 ## Before building
 
@@ -12,17 +12,17 @@ Phase 1 is in progress. Mark an item complete only after recording its evidence.
 ## Phase 1: correct
 
 - [x] One transaction goes from the API through Kafka and screening to PostgreSQL. ([`make demo`](first-payment.md))
-- [x] The API returns 202 only after Kafka stores the transaction. ([test](../internal/httpapi/httpapi_test.go), [frozen Kafka check](first-payment.md#what-was-checked))
+- [x] The API returns 202 only after Kafka stores the transaction. ([test](../internal/httpapi/httpapi_test.go), [frozen Kafka check](first-payment.md#what-was-checked-along-the-way))
 - [x] Screening gives the expected, versioned decisions. ([test](../internal/screening/screening_test.go))
 - [x] Kafka positions are committed only after the next step is stored. ([test](../internal/pipeline/pipeline_test.go))
-- [x] Retries and repeated messages never create a second saved row. ([test](../internal/storage/postgres_test.go), [replay check](first-payment.md#what-was-checked))
+- [x] Retries and repeated messages never create a second saved row. ([test](../internal/storage/postgres_test.go), [replay check](first-payment.md#what-was-checked-along-the-way))
 - [x] The same ID with different content is reported as an error. ([test](../internal/storage/postgres_test.go))
-- [x] Bad messages go to quarantine and are never dropped. ([screener test](../cmd/screener/main_test.go), [writer test](../internal/writer/writer_test.go), [live check](first-payment.md#what-was-checked))
-- [x] Lookup shows saved, "accepted, processing", quarantined, and not found correctly. ([test](../internal/httpapi/lookup_test.go), [live check](first-payment.md#what-was-checked))
+- [x] Bad messages go to quarantine and are never dropped. ([screener test](../cmd/screener/main_test.go), [writer test](../internal/writer/writer_test.go), [live check](first-payment.md#what-was-checked-along-the-way))
+- [x] Lookup shows saved, "accepted, processing", quarantined, and not found correctly. ([test](../internal/httpapi/lookup_test.go), [live check](first-payment.md#what-was-checked-along-the-way))
 - [x] Reports return the expected results. ([test](../internal/storage/postgres_test.go), [how to run](first-payment.md#reports))
-- [x] Backup and restore, and a rebuild from Kafka, work on a small data set. ([`make recovery-test`](../scripts/recovery-test.sh), [results](first-payment.md#what-was-checked))
-- [ ] Crashing the API, worker, and writer midway loses nothing and duplicates nothing.
-- [ ] GitHub Actions runs formatting, static checks, and tests.
+- [x] Backup and restore, and a rebuild from Kafka, work on a small data set. ([`make recovery-test`](../scripts/recovery-test.sh), [results](first-payment.md#what-was-checked-along-the-way))
+- [x] Crashing the API, worker, and writer midway loses nothing and duplicates nothing. ([`make crash-test`](../scripts/crash-test.sh), [result](first-payment.md#the-crash-test))
+- [x] GitHub Actions runs formatting, static checks, and tests. ([workflow](../.github/workflows/checks.yml), [runs](https://github.com/JashRashne/PayStorm/actions))
 
 Evidence: the start command, crash steps, and checker results.
 

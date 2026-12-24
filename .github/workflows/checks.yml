@@ -1,0 +1,34 @@
+name: checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18.7-alpine3.25
+        env:
+          POSTGRES_USER: paystorm
+          POSTGRES_PASSWORD: paystorm # throwaway test database
+          POSTGRES_DB: paystorm
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U paystorm" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Formatting and static checks
+        run: make check
+      - name: Tests
+        run: make test
+      - name: Storage tests with a real PostgreSQL
+        run: make test-db

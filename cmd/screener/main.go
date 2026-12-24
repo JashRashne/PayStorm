@@ -18,7 +18,7 @@ import (
 func main() { service.Main("screener", run) }
 
 func run(ctx context.Context, log *slog.Logger) error {
-	client, err := kafka.NewWorker(service.Brokers(), "paystorm-screener", kafka.TransactionsTopic)
+	client, err := kafka.NewWorker(service.Brokers(), kafka.ScreenerGroup, kafka.TransactionsTopic)
 	if err != nil {
 		return err
 	}

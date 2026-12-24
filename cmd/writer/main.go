@@ -22,12 +22,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
-	client, err := kafka.NewWorker(service.Brokers(), "paystorm-writer", kafka.DecisionsTopic)
+	client, err := kafka.NewWorker(service.Brokers(), kafka.WriterGroup, kafka.DecisionsTopic)
 	if err != nil {
 		return err
 	}
 	defer client.CloseAllowingRebalance()
-	quarantined, err := kafka.NewWorker(service.Brokers(), "paystorm-quarantine-writer", kafka.QuarantineTopic)
+	quarantined, err := kafka.NewWorker(service.Brokers(), kafka.QuarantineGroup, kafka.QuarantineTopic)
 	if err != nil {
 		return err
 	}

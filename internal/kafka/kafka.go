@@ -16,7 +16,18 @@ const (
 	TransactionsTopic = "paystorm.transactions"
 	DecisionsTopic    = "paystorm.decisions"
 	QuarantineTopic   = "paystorm.quarantine"
+
+	ScreenerGroup   = "paystorm-screener"
+	WriterGroup     = "paystorm-writer"
+	QuarantineGroup = "paystorm-quarantine-writer"
 )
+
+// GroupTopic says which topic each group reads.
+var GroupTopic = map[string]string{
+	ScreenerGroup:   TransactionsTopic,
+	WriterGroup:     DecisionsTopic,
+	QuarantineGroup: QuarantineTopic,
+}
 
 // NewProducer returns a client that calls a write done only when every in-sync
 // copy has it (acks=all). franz-go also makes producers idempotent by default,

@@ -91,6 +91,22 @@ services:
     <<: *service
     command: ["/app/writer"]
 
+  # Records of test runs are shared with the Mac in data/runs.
+  send:
+    <<: *app
+    entrypoint: ["/app/send"]
+    profiles: [tools]
+    environment:
+      <<: *app-env
+      API_URL: http://api:8080
+    volumes: ["./data/runs:/data/runs"]
+
+  checker:
+    <<: *app
+    entrypoint: ["/app/checker"]
+    profiles: [tools]
+    volumes: ["./data/runs:/data/runs"]
+
   rebuild:
     <<: *app
     command: ["/app/rebuild"]

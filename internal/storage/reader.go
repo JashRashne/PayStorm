@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/JashRashne/PayStorm/internal/payment"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -83,4 +84,31 @@ func (r *Reader) FindQuarantined(ctx context.Context, runID, transactionID strin
 		return nil, err
 	}
 	return &q, nil
+}
+
+// EachPayment passes every saved row of a run to handle, for the checker. It
+// returns how many conflicts the run has.
+func (r *Reader) EachPayment(ctx context.Context, runID string, handle func(tx payment.Transaction, savedHash, outcome string, reasons []string)) (conflicts int, err error) {
+	if err := r.pool.QueryRow(ctx, "SELECT count(*) FROM conflicts WHERE run_id = $1", runID).Scan(&conflicts); err != nil {
+		return 0, err
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT run_id, transaction_id::text, account_id, merchant_id, currency, amount_minor,
+			event_time, rule_version, encode(payload_hash, 'hex'), decision, reasons
+		FROM transactions WHERE run_id = $1`, runID)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tx payment.Transaction
+		var hash, outcome string
+		var reasons []string
+		if err := rows.Scan(&tx.RunID, &tx.TransactionID, &tx.AccountID, &tx.MerchantID, &tx.Currency, &tx.AmountMinor,
+			&tx.EventTime, &tx.RuleVersion, &hash, &outcome, &reasons); err != nil {
+			return 0, err
+		}
+		handle(tx, hash, outcome, reasons)
+	}
+	return conflicts, rows.Err()
 }

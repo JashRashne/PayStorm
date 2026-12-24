@@ -10,9 +10,10 @@ You need Docker running. Go is only needed for the tests.
 make up        # build and start everything
 make demo      # send one payment and show it at every stop
 make quarantine # list messages that could not be processed
-make backup    # save PostgreSQL to data/backups
+make backup     # save PostgreSQL to data/backups
 make recovery-test # prove that restore and rebuild work
-make test      # fast tests, no Docker needed
+make crash-test # crash every part during traffic, then check every payment
+make test       # fast tests, no Docker needed
 make test-db   # storage tests against the running PostgreSQL
 make logs      # follow the API, screener, and writer
 make db        # open a SQL prompt
@@ -90,11 +91,34 @@ Retrying a permanent problem would block every payment behind it. Quarantining a
 
 **11. A restored backup is old, and Kafka fills the gap.** A backup knows nothing about payments saved after it was made. The writer's Kafka position does not go back in time with the database, so restoring alone would silently lose them. The [rebuild tool](../cmd/rebuild/main.go) reads every decision from Kafka again, skips what is there, and adds what is missing. It can also fill an empty database. This works only for as long as Kafka keeps the messages, which is 7 days here, so both are needed.
 
+**12. Matching totals prove nothing.** If one payment is lost and another is saved twice, the totals still match. So the checker compares every ID, its content, and its decision in four places: the sender's own record, both Kafka topics, and PostgreSQL. It works each decision out again instead of trusting the saved one. If it cannot look properly, it says INCONCLUSIVE, which is never a pass ([checker.go](../internal/checker/checker.go)).
+
 One limit to know about: a Kafka confirmation means the broker has the record in the operating system's memory, not always on the disk itself. A crashed Kafka process loses nothing, but a power cut on a single machine could. That is why phase 3 uses three copies and requires two to confirm.
 
-## What was checked
+## The crash test
 
-On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a time by a temporary script. The checker and the repeatable crash test come later in phase 1.
+`make crash-test` sends 9,000 payments at 150 per second and crashes every part while they flow: the screener, writer, API, PostgreSQL, and Kafka are each killed without warning. It then asks the checker for a verdict. It takes about 90 seconds ([script](../scripts/crash-test.sh)).
+
+Random kills can miss the riskiest moment, which is after a batch is stored but before the position is committed. So the test also makes the screener and the writer crash exactly there.
+
+Result on 2026-12-24, on an 8 GB M1 MacBook:
+
+| Place | Unique payments | Messages or rows |
+|---|---|---|
+| Sent and confirmed with 202 | 9,000 | 13,398 attempts |
+| Kafka transactions | 9,000 | 9,450 |
+| Kafka decisions | 9,000 | 9,759 |
+| PostgreSQL | 9,000 | 9,000 |
+
+**PASS**, with nothing in quarantine. The extra messages show the design working. The sender repeats 450 payments on purpose, and crashes made the screener decide 309 again. PostgreSQL still has each payment once.
+
+The checker was tested too. In a throwaway copy of the database, one row was deleted, one amount changed, and one decision changed. It reported all three as FAIL. With the writer stopped, it answered INCONCLUSIVE.
+
+This covers one crash at a time on one laptop, where each program restarts with its disk intact. Losing a whole server is a phase 3 test.
+
+## What was checked along the way
+
+On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a time by temporary scripts, before the crash test above existed.
 
 | Check | Result |
 |---|---|
@@ -125,4 +149,4 @@ Memory in use while idle was about 375 MB across all containers, most of it Kafk
 ## Not built yet
 
 - Sending a fixed message from quarantine back through the system. For now, `make quarantine` only lists them.
-- The checker, the repeatable crash test, and GitHub Actions.
+- Anything about speed. Phase 2 measures and improves it.
