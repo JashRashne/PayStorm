@@ -5,9 +5,12 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -102,7 +105,7 @@ func (p *Postgres) Save(ctx context.Context, rows []Row) (Result, error) {
 	for i, r := range rows {
 		hash, err := hex.DecodeString(r.PayloadHash)
 		if err != nil {
-			return res, fmt.Errorf("payload hash: %w", err)
+			return res, fmt.Errorf("%w: payload hash: %w", ErrBadRow, err)
 		}
 		message, err := json.Marshal(r.Decision)
 		if err != nil {
@@ -145,6 +148,11 @@ func (p *Postgres) Save(ctx context.Context, rows []Row) (Result, error) {
 		return nil
 	})
 	if err != nil {
+		// SQLSTATE class 22 is invalid data and class 23 is a broken constraint.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")) {
+			err = fmt.Errorf("%w: %w", ErrBadRow, err)
+		}
 		return Result{}, err
 	}
 	return res, nil

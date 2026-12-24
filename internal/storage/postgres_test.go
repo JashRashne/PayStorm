@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -59,6 +60,13 @@ func TestSaveIsSafeToRepeat(t *testing.T) {
 	save("repeat inside one batch", Result{Saved: 1, Repeated: 1}, row(3, 300, 2), row(3, 300, 3))
 	save("same ID, other amount", Result{Conflicts: 1}, row(1, 999, 4))
 	save("that conflict again", Result{Conflicts: 1}, row(1, 999, 4))
+
+	// PostgreSQL text cannot hold a zero byte, but JSON can carry one.
+	bad := row(5, 500, 6)
+	bad.Reasons = []string{"\x00"}
+	if _, err := db.Save(ctx, []Row{row(4, 400, 5), bad}); !errors.Is(err, ErrBadRow) {
+		t.Errorf("bad row: got %v, want ErrBadRow", err)
+	}
 
 	var saved, conflicts, amount int64
 	err = db.pool.QueryRow(ctx, `SELECT

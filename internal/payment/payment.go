@@ -17,7 +17,10 @@ import (
 // MaxRequestBytes caps one request body. The target size is about 256 bytes.
 const MaxRequestBytes = 1024
 
-const maxAmountMinor = 1_000_000_000_000
+const (
+	maxAmountMinor = 1_000_000_000_000
+	maxRuleVersion = 1000
+)
 
 // Transaction is one synthetic payment. AmountMinor is a whole number of the
 // smallest unit (paise, cents), because floats cannot hold money exactly.
@@ -98,8 +101,8 @@ func (t Transaction) Validate() error {
 		return fmt.Errorf("amount_minor must be between 1 and %d", int64(maxAmountMinor))
 	case t.EventTime.Year() < 2000 || t.EventTime.Year() > 2100:
 		return errors.New("event_time must be an RFC 3339 time between 2000 and 2100")
-	case t.RuleVersion <= 0:
-		return errors.New("rule_version must be a positive number")
+	case t.RuleVersion <= 0 || t.RuleVersion > maxRuleVersion:
+		return fmt.Errorf("rule_version must be between 1 and %d", maxRuleVersion)
 	}
 	return nil
 }

@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -26,20 +25,26 @@ func run(ctx context.Context, log *slog.Logger) error {
 	defer client.CloseAllowingRebalance()
 	log.Info("Reading transactions", "event_type", "screener.ready")
 
-	return pipeline.Run(ctx, &pipeline.KafkaSource{Client: client, MaxBatch: 5000},
+	return pipeline.Run(ctx, log, &pipeline.KafkaSource{Client: client, MaxBatch: 5000},
 		func(ctx context.Context, batch []*kgo.Record) error {
-			decisions := make([]*kgo.Record, len(batch))
-			for i, rec := range batch {
-				d, err := decide(rec)
-				if err != nil {
-					// Quarantine is the next slice. Until then, stop instead of skipping.
-					return fmt.Errorf("transaction at partition %d offset %d: %w", rec.Partition, rec.Offset, err)
-				}
-				decisions[i] = d
-			}
-			// Returns only when Kafka has confirmed or refused every decision.
-			return client.ProduceSync(ctx, decisions...).FirstErr()
+			// Returns only when Kafka has confirmed or refused every message.
+			return client.ProduceSync(ctx, screen(batch, log)...).FirstErr()
 		})
+}
+
+// screen turns every transaction into exactly one message: a decision, or a
+// quarantine message if it cannot be read. Nothing is skipped.
+func screen(batch []*kgo.Record, log *slog.Logger) []*kgo.Record {
+	out := make([]*kgo.Record, len(batch))
+	for i, rec := range batch {
+		d, err := decide(rec)
+		if err != nil {
+			kafka.LogQuarantined(log, rec, err)
+			d = kafka.QuarantineRecord("screener", rec, err)
+		}
+		out[i] = d
+	}
+	return out
 }
 
 func decide(rec *kgo.Record) (*kgo.Record, error) {

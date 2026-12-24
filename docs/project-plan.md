@@ -1,6 +1,6 @@
 # PayStorm: three-phase plan
 
-Status: phase 1 in progress. The [first slice](first-payment.md) (steps 1 to 6) works on the laptop. No capacity or scaling result, and no recovery from a lost server, has been verified yet.
+Status: phase 1 in progress. [Steps 1 to 7](first-payment.md) work on the laptop. No capacity or scaling result, and no recovery from a lost server, has been verified yet.
 
 This file is the requirements and progress roadmap. The [system design](system-design.md) and the [PostgreSQL](postgresql.md), [live benchmark](live-benchmark.md), [logging](logging.md), and [evidence](demo-checklist.md) documents hold the details. Sizes, times, and costs marked "estimate" stay estimates until they are measured.
 
@@ -95,7 +95,7 @@ Goal: one complete, crash-safe path before any high load or Kubernetes.
 4. Build the screening worker. It reads transactions, applies simple ALLOW/REVIEW/BLOCK rules, and publishes decisions to Kafka.
 5. Build the separate database writer. It bulk loads decisions into PostgreSQL behind a small storage interface.
 6. Commit Kafka progress only after the next step is safely stored, and never skip unfinished records.
-7. Add bounded retries, quarantine for bad messages, and duplicate protection. The retry and dead letter design in FlowForge is a good starting point.
+7. Add bounded retries for temporary failures, quarantine for bad messages, and duplicate protection. The retry and dead letter design in FlowForge is a good starting point.
 8. Add transaction lookup, including "accepted, processing", and simple reports.
 9. Add a small backup and restore test, and a rebuild of the database from Kafka decisions.
 10. Build the checker, which compares confirmed IDs, Kafka, and PostgreSQL by ID, content, and decision.

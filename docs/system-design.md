@@ -85,7 +85,7 @@ A crash can repeat work, so processing is at-least-once. Transaction IDs and con
 
 Keeping the decisions topic and writer separate means slow saves never block screening. See [PostgreSQL design](postgresql.md).
 
-Bad messages get bounded retries, then go to quarantine and are never dropped silently. The benchmark sends only valid transactions, so anything in quarantine fails the run.
+Temporary failures get bounded retries, and then the program restarts and reads the same batch again. Messages that can never succeed go straight to quarantine, because retrying cannot fix them. Neither is dropped silently, and an outage never sends good payments to quarantine. The benchmark sends only valid transactions, so anything in quarantine fails the run.
 
 ## Autoscaling
 

@@ -3,8 +3,11 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 )
@@ -30,28 +33,43 @@ func (f *fakeSource) Commit(context.Context, []*kgo.Record) error {
 	return nil
 }
 
-func run(handleErr error) ([]string, error) {
+// run fails the first failures attempts, then succeeds.
+func run(t *testing.T, failures int) ([]string, error) {
+	old := firstDelay
+	firstDelay = time.Microsecond
+	t.Cleanup(func() { firstDelay = old })
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	var steps []string
-	err := Run(ctx, &fakeSource{steps: &steps, stop: stop}, func(context.Context, []*kgo.Record) error {
+	err := Run(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), &fakeSource{steps: &steps, stop: stop}, func(context.Context, []*kgo.Record) error {
 		steps = append(steps, "store")
-		return handleErr
+		if len(steps) <= failures {
+			return errDown
+		}
+		return nil
 	})
 	return steps, err
 }
 
+var errDown = errors.New("database down")
+
 func TestCommitsOnlyAfterStoring(t *testing.T) {
-	steps, err := run(nil)
+	steps, err := run(t, 0)
 	if err != nil || !slices.Equal(steps, []string{"store", "commit"}) {
 		t.Fatalf("steps = %v, err = %v", steps, err)
 	}
 }
 
 func TestFailedStoreIsNotCommitted(t *testing.T) {
-	boom := errors.New("database down")
-	steps, err := run(boom)
-	if !errors.Is(err, boom) || !slices.Equal(steps, []string{"store"}) {
+	steps, err := run(t, 100)
+	if !errors.Is(err, errDown) || !slices.Equal(steps, []string{"store", "store", "store", "store", "store"}) {
+		t.Fatalf("steps = %v, err = %v", steps, err)
+	}
+}
+
+func TestShortFailureIsRetried(t *testing.T) {
+	steps, err := run(t, 2)
+	if err != nil || !slices.Equal(steps, []string{"store", "store", "store", "commit"}) {
 		t.Fatalf("steps = %v, err = %v", steps, err)
 	}
 }

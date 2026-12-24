@@ -1,6 +1,6 @@
 # How one payment travels
 
-This is the first slice of phase 1. It runs on one laptop with one Kafka broker and one PostgreSQL, so it shows correctness, not speed or fault tolerance.
+This covers what is built so far in phase 1. It runs on one laptop with one Kafka broker and one PostgreSQL, so it shows correctness, not speed or fault tolerance.
 
 ## Run it
 
@@ -9,6 +9,7 @@ You need Docker running. Go is only needed for the tests.
 ```bash
 make up        # build and start everything
 make demo      # send one payment and show it at every stop
+make quarantine  # list messages that could not be processed
 make test      # fast tests, no Docker needed
 make test-db   # storage tests against the running PostgreSQL
 make logs      # follow the API, screener, and writer
@@ -44,6 +45,17 @@ make down      # stop everything and keep the data
 
 **6. The key picks the partition.** Payments are keyed by account, so one account's payments stay in order while different accounts are handled in parallel.
 
+**7. Tell a bad message from a bad moment.** The two need opposite treatment:
+
+| Problem | Example | What happens |
+|---|---|---|
+| Temporary | PostgreSQL is restarting | Try up to 5 times, waiting 0.25, 0.5, 1, then 2 seconds. If it still fails, the program restarts and reads the same batch again |
+| Permanent | Unreadable JSON, or a row PostgreSQL refuses | Move the message to the `paystorm.quarantine` topic and carry on |
+
+Retrying a permanent problem would block every payment behind it. Quarantining a temporary one would push good payments aside during an outage. The quarantine message keeps the original bytes, where it came from, and the reason ([quarantine.go](../internal/kafka/quarantine.go)). It is stored before the position moves, so a bad message is never lost either.
+
+**8. One bad row must not sink its batch.** PostgreSQL saves a batch completely or not at all, so one refused row fails all of them. The writer then splits the batch in half and tries each half, until the bad row is alone. That takes about 25 tries for one bad row among 5,000 (`saveGood` in the [writer](../cmd/writer/main.go)).
+
 One limit to know about: a Kafka confirmation means the broker has the record in the operating system's memory, not always on the disk itself. A crashed Kafka process loses nothing, but a power cut on a single machine could. That is why phase 3 uses three copies and requires two to confirm.
 
 ## What was checked
@@ -60,6 +72,10 @@ On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a 
 | Kafka frozen | The API replied 504, never 202; a retry with the same ID left one row |
 | Writer made to read every decision again | 455 rows before and after |
 | Same ID with a different amount | The first amount stayed, and one conflict was recorded |
+| Unreadable message sent straight to Kafka during traffic | Quarantined by the screener; all 200 payments around it were saved |
+| Decision that PostgreSQL refuses, sent during traffic | Quarantined by the writer; the same 200 payments were saved |
+| PostgreSQL killed and restarted at once | Retries covered it without a writer restart; all 200 saved |
+| PostgreSQL down for about 9 seconds | The writer restarted 6 times, then saved all 200; nothing went to quarantine |
 
 The first screener kill had not recovered after 30 seconds. Kafka waits for a silent worker before giving its partitions to another, 45 seconds by default. The timeout is now 10 seconds, and the screener, writer, and API results above were measured with it.
 
@@ -67,5 +83,5 @@ Memory in use while idle was about 375 MB across all containers, most of it Kafk
 
 ## Not built yet
 
-- Quarantine. For now, a message that cannot be read stops the worker instead of being skipped.
+- Sending a fixed message from quarantine back through the system. For now, `make quarantine` only lists them.
 - Lookup, reports, backup and restore, the checker, the repeatable crash test, and GitHub Actions.

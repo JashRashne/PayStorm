@@ -5,6 +5,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -17,10 +18,18 @@ type Source interface {
 }
 
 // Handle must return nil only when the whole batch is safely stored in the
-// next place (Kafka decisions, or PostgreSQL).
+// next place (Kafka decisions, or PostgreSQL). It must move messages that can
+// never succeed to quarantine itself, so any error it returns is worth a retry.
 type Handle func(ctx context.Context, batch []*kgo.Record) error
 
-const batchTimeout = 30 * time.Second
+const (
+	batchTimeout = 30 * time.Second
+	maxAttempts  = 5
+)
+
+// firstDelay doubles after each failed attempt: 0.25, 0.5, 1, then 2 seconds.
+// Growing waits give a struggling database room to recover.
+var firstDelay = 250 * time.Millisecond
 
 // Run reads a batch, stores the result, and only then commits the position.
 //
@@ -28,9 +37,11 @@ const batchTimeout = 30 * time.Second
 // again. That repeats work but never loses it: "at-least-once" processing.
 // Committing first would be the opposite, and could skip a payment forever.
 //
-// Any error stops the loop without committing. The container restarts and
-// tries the same batch again.
-func Run(ctx context.Context, src Source, handle Handle) error {
+// A failed batch is retried a few times. If it still fails, something is down
+// and not just slow, so the loop stops without committing. The container
+// restarts and reads the same batch again. An outage therefore never sends
+// good payments to quarantine.
+func Run(ctx context.Context, log *slog.Logger, src Source, handle Handle) error {
 	for {
 		batch, err := src.Poll(ctx)
 		if ctx.Err() != nil {
@@ -42,23 +53,41 @@ func Run(ctx context.Context, src Source, handle Handle) error {
 		if len(batch) == 0 {
 			continue
 		}
-		if err := runBatch(ctx, src, handle, batch); err != nil {
+		if err := runBatch(ctx, log, src, handle, batch); err != nil {
 			return err
 		}
 	}
 }
 
-func runBatch(ctx context.Context, src Source, handle Handle, batch []*kgo.Record) error {
+func runBatch(ctx context.Context, log *slog.Logger, src Source, handle Handle, batch []*kgo.Record) error {
 	// A stop request should not cut a batch in half, so ignore it here.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
 	defer cancel()
-	if err := handle(ctx, batch); err != nil {
+	if err := withRetries(ctx, log, func() error { return handle(ctx, batch) }); err != nil {
 		return fmt.Errorf("store batch: %w", err)
 	}
 	if err := src.Commit(ctx, batch); err != nil {
 		return fmt.Errorf("commit position: %w", err)
 	}
 	return nil
+}
+
+func withRetries(ctx context.Context, log *slog.Logger, try func() error) error {
+	delay := firstDelay
+	for attempt := 1; ; attempt++ {
+		err := try()
+		if err == nil || attempt == maxAttempts || ctx.Err() != nil {
+			return err
+		}
+		log.Warn("Batch failed, trying again", "event_type", "pipeline.retry",
+			"attempt", attempt, "wait_ms", delay.Milliseconds(), "error", err.Error())
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
 }
 
 // KafkaSource reads batches from a consumer group.

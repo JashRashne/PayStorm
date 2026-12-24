@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -29,23 +30,42 @@ func run(ctx context.Context, log *slog.Logger) error {
 	defer client.CloseAllowingRebalance()
 	log.Info("Reading decisions", "event_type", "writer.ready")
 
-	return pipeline.Run(ctx, &pipeline.KafkaSource{Client: client, MaxBatch: 5000}, save(db, log))
+	return pipeline.Run(ctx, log, &pipeline.KafkaSource{Client: client, MaxBatch: 5000},
+		save(db, log, func(ctx context.Context, bad []*kgo.Record) error {
+			return client.ProduceSync(ctx, bad...).FirstErr()
+		}))
 }
 
-func save(store storage.Store, log *slog.Logger) pipeline.Handle {
+// save stores every decision it can and quarantines the rest. It succeeds only
+// when each message in the batch is safe in one of those two places.
+func save(store storage.Store, log *slog.Logger, quarantine func(context.Context, []*kgo.Record) error) pipeline.Handle {
 	return func(ctx context.Context, batch []*kgo.Record) error {
-		rows := make([]storage.Row, len(batch))
-		for i, rec := range batch {
+		rows := make([]storage.Row, 0, len(batch))
+		source := make(map[position]*kgo.Record, len(batch))
+		var bad []*kgo.Record
+		reject := func(rec *kgo.Record, err error) {
+			kafka.LogQuarantined(log, rec, err)
+			bad = append(bad, kafka.QuarantineRecord("writer", rec, err))
+		}
+		for _, rec := range batch {
 			d, err := payment.DecodeDecision(rec.Value)
 			if err != nil {
-				// Quarantine is the next slice. Until then, stop instead of skipping.
-				return fmt.Errorf("decision at partition %d offset %d: %w", rec.Partition, rec.Offset, err)
+				reject(rec, err)
+				continue
 			}
-			rows[i] = storage.Row{Decision: d, Partition: rec.Partition, Offset: rec.Offset}
+			rows = append(rows, storage.Row{Decision: d, Partition: rec.Partition, Offset: rec.Offset})
+			source[position{rec.Partition, rec.Offset}] = rec
 		}
-		res, err := store.Save(ctx, rows)
+		res, err := saveGood(ctx, store, rows, func(r storage.Row, err error) {
+			reject(source[position{r.Partition, r.Offset}], err)
+		})
 		if err != nil {
 			return err
+		}
+		if len(bad) > 0 {
+			if err := quarantine(ctx, bad); err != nil {
+				return fmt.Errorf("quarantine: %w", err)
+			}
 		}
 		if res.Repeated > 0 {
 			log.Info("Skipped payments that were already saved", "event_type", "writer.repeated", "count", res.Repeated)
@@ -55,4 +75,37 @@ func save(store storage.Store, log *slog.Logger) pipeline.Handle {
 		}
 		return nil
 	}
+}
+
+type position struct {
+	partition int32
+	offset    int64
+}
+
+// saveGood saves a batch. If the database refuses a row, it splits the batch in
+// half and tries each half, until each bad row is alone. One bad row among 5,000
+// takes about 25 tries to find, not 5,000. Every other row is still saved.
+func saveGood(ctx context.Context, store storage.Store, rows []storage.Row, reject func(storage.Row, error)) (storage.Result, error) {
+	if len(rows) == 0 {
+		return storage.Result{}, nil
+	}
+	res, err := store.Save(ctx, rows)
+	if err == nil || !errors.Is(err, storage.ErrBadRow) {
+		return res, err
+	}
+	if len(rows) == 1 {
+		reject(rows[0], err)
+		return storage.Result{}, nil
+	}
+	half := len(rows) / 2
+	left, err := saveGood(ctx, store, rows[:half], reject)
+	if err != nil {
+		return left, err
+	}
+	right, err := saveGood(ctx, store, rows[half:], reject)
+	return storage.Result{
+		Saved:     left.Saved + right.Saved,
+		Repeated:  left.Repeated + right.Repeated,
+		Conflicts: left.Conflicts + right.Conflicts,
+	}, err
 }

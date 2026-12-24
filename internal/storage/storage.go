@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 
 	"github.com/JashRashne/PayStorm/internal/payment"
 )
@@ -23,7 +24,12 @@ type Result struct {
 	Saved, Repeated, Conflicts int64
 }
 
+// ErrBadRow means the database refused the content of a row. Trying again
+// cannot help, unlike a lost connection.
+var ErrBadRow = errors.New("the database refused a row")
+
 type Store interface {
 	// Save stores the whole batch or nothing. Saving a batch twice is safe.
+	// The error wraps ErrBadRow if at least one row can never be saved.
 	Save(ctx context.Context, rows []Row) (Result, error)
 }

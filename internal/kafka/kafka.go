@@ -15,6 +15,7 @@ import (
 const (
 	TransactionsTopic = "paystorm.transactions"
 	DecisionsTopic    = "paystorm.decisions"
+	QuarantineTopic   = "paystorm.quarantine"
 )
 
 // NewProducer returns a client that calls a write done only when every in-sync
@@ -70,7 +71,7 @@ func CreateTopics(ctx context.Context, brokers []string, partitions int32, copie
 	retention := "604800000" // 7 days
 	results, err := kadm.NewClient(client).CreateTopics(ctx, partitions, copies,
 		map[string]*string{"min.insync.replicas": &minInSync, "retention.ms": &retention},
-		TransactionsTopic, DecisionsTopic)
+		TransactionsTopic, DecisionsTopic, QuarantineTopic)
 	if err != nil {
 		return err
 	}
