@@ -1,6 +1,8 @@
 # Future research
 
-Status: parked. Focus now on implementing, testing, and benchmarking PayStorm under the current four-phase plan. None of the research controllers, comparisons, paper writing, or publication work below is required for the current build. Revisit only when the user chooses to resume research.
+Status: parked. Focus now on implementing, testing, and benchmarking PayStorm under the current [three-phase plan](project-plan.md). None of the research controllers, comparisons, paper writing, or publication work below is required for the current build. Revisit only when the user chooses to resume research.
+
+The "SQL projector" below is the component now called the database writer. In the current plan its count is fixed, and KEDA does not scale it, so any scaling comparison here would be a separate experiment.
 
 The literature review, candidate mechanism, experiment ideas, and sources are preserved below for later. This is an initial review, not an established novelty claim, a measured result, or a publication guarantee. Recheck related work and venue information when resuming.
 
@@ -44,7 +46,7 @@ The reviewed works overlap with the proposal. They do not establish the proposed
 
 ## Small proposed change
 
-Keep the HTTP contract, Kafka replication, fraud rules, PostgreSQL schema semantics, and four-VM topology. Add a replaceable policy module at the existing SQL projector's concurrency gate.
+Keep the HTTP contract, Kafka replication, fraud rules, PostgreSQL schema semantics, and server layout. Add a replaceable policy module at the existing SQL projector's concurrency gate.
 
 - Hold batch-size/flush policy constant for the first experiment; do not tune batching and concurrency simultaneously.
 - Measure unique rows inserted and acknowledged commit latency, not just records fetched or successful no-op replays.
@@ -78,7 +80,7 @@ Also compare policies at the same fixed replica count/concurrency ceiling to iso
 
 Workloads: a steady near-capacity stream, step/bursty traffic, and controlled replay/duplicate pressure. Use measured sink capacity to select rates below, near, and above saturation. A research finding need not occur at exactly 100k/sec.
 
-Faults: first a targeted PostgreSQL primary/process failure; separately, a whole server VM failure. Whole-VM failure affects Kafka, SQL, and K3s together, so it cannot by itself isolate a database-controller mechanism.
+Faults: first a targeted PostgreSQL primary/process failure; separately, a whole data server failure. That affects Kafka and SQL together, so it cannot by itself isolate a database-controller mechanism.
 
 Hold constant: VM type, resource limits, versions, payloads/seeds, rules, topic partitions, SQL tables/indexes, storage layout, batching, durability, monitoring, and retention. Keep fsync and required synchronous durability enabled equally; changing them is a different consistency experiment.
 
@@ -94,11 +96,11 @@ Repeat entire runs, randomize or counterbalance policy order, and separate tunin
 
 Use ablations: progress signal removed, replay classification removed, and recovery gating removed, with remaining settings held constant. If the proposed policy cannot beat a sensible baseline reproducibly, reconsider the mechanism or frame the work as a carefully scoped empirical study only if its findings are informative.
 
-## Four-VM / 24-hour constraint
+## Server and budget limits
 
-The proposal adds no VM or datastore. It reuses the three server VMs, one generator/observer, SQL projector, and existing telemetry.
+The proposal adds no server or datastore. It would reuse the data and app servers, load generator, monitoring server, SQL projector, and existing telemetry. The current budget does not cover research sessions, so any rental would need separate approval.
 
-A fully rehearsed pilot with selected conditions may fit one 24-hour cloud window. The final matrix must be timed after local rehearsal, including warm-up, repeated trials, replica catch-up, audits, export, and teardown. Do not promise a complete publication-quality evaluation within that window.
+A fully rehearsed pilot with selected conditions may fit one short rental. The final matrix must be timed after local rehearsal, including warm-up, repeated trials, replica catch-up, audits, export, and teardown. Do not promise a complete publication-quality evaluation within that session.
 
 Fixed VMs do not become cheaper because fewer pods run. Measure CPU/resource efficiency; claim billing savings only if an experiment actually reduces billed resources or runtime.
 
@@ -119,7 +121,7 @@ Do not rewrite the main project around an unverified novelty claim.
 
 ACM/SPEC ICPE is a relevant venue family to examine. Its 2027 Research Track explicitly supports Empirical / Experience / Reproduction / Case Study papers. Its separate Emerging Research track supports preliminary work-in-progress papers of up to six pages, published in companion proceedings. These are different paper types, not interchangeable acceptance guarantees.
 
-The eventual venue choice depends on the contribution and results. Submission rules, deadlines, anonymization, registration/publication expenses, and presentation requirements must be checked when choosing a target; the VM budget covers experiments, not conference participation. The existing public project may require an anonymized artifact snapshot for a double-anonymous submission, not deletion of the public repository.
+The eventual venue choice depends on the contribution and results. Submission rules, deadlines, anonymization, registration/publication expenses, and presentation requirements must be checked when choosing a target; the project budget covers neither research sessions nor conference participation. The existing public project may require an anonymized artifact snapshot for a double-anonymous submission, not deletion of the public repository.
 
 ## Sources consulted
 

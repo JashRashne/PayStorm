@@ -1,148 +1,145 @@
 # PayStorm system design
 
-Status: planned. PostgreSQL persistence, transaction lookup/reporting, and database recovery are core requirements alongside Kafka screening.
-
-## Workload and goal
-
-Screen synthetic payment events using deterministic, versioned rules such as amount thresholds and blocked merchants. Each HTTP request contains one transaction. The worker emits ALLOW, REVIEW, or BLOCK without moving money or maintaining account balances.
-
-The target is 100,000 newly accepted unique transactions/sec with matching unique screened and SQL-persisted decisions, stable screening/projection backlogs, and reported stage/end-to-end latency. It is not yet demonstrated. Sustaining that rate during a server failure is a separate capacity experiment.
+Status: planned. Nothing here is built or measured yet. Numbers marked "estimate" need checking in phase 2.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    G["VM 4: k6 generator"] --> A["Go APIs across 3 fixed servers"]
-    A --> I["Kafka transaction topic"]
-    I --> W["Go screening workers: 1 to 3"]
-    W --> D["Kafka decision topic"]
-    D --> J["Go SQL projector"]
+    G["Load generator"] --> A["Go API copies (app servers)"]
+    A --> I["Kafka: transactions"]
+    I --> W["Screening workers (app servers)"]
+    W --> D["Kafka: decisions"]
+    D --> J["Database writer (fixed count)"]
     J --> Q["PostgreSQL: primary and two standbys"]
-    Q --> R["Transaction lookup and reporting API"]
-    Q -. "SQL reconciliation" .-> U
-    I -. "consumer lag" .-> E["KEDA on K3s"]
-    E -. "adjust replicas" .-> W
-    I --> U["Go observer and ID auditor on VM 4"]
-    D --> U
-    A -. "metrics" .-> P["Prometheus on VM 4"]
-    W -. "metrics" .-> P
-    U -. "audit progress" .-> P
-    Q -. "database metrics" .-> P
-    J -. "projection metrics" .-> P
-    P --> F["Grafana on VM 4"]
-    L["Alloy on all 4 VMs"] --> O["Loki on VM 4"]
-    O --> F
+    Q --> R["Lookup and reports"]
+    I -. "lookup of unsaved payments" .-> R
+    W -. "bad messages" .-> X["Kafka: quarantine"]
+    P["Prometheus"] -. "requests per second" .-> E["KEDA"]
+    I -. "screening backlog" .-> E
+    E -. "adds copies" .-> A
+    E -. "adds copies" .-> W
+    N["Node autoscaler"] -. "adds app servers, max 3" .-> A
+    P --> F["Grafana live screen"]
 ```
 
-Three fixed server VMs each run a Kafka broker/controller, K3s server, and one CloudNativePG PostgreSQL instance. APIs remain distributed across the hosts. Worker placement starts on one host and expands to two and three as KEDA increases screening replicas. Kafka, K3s, and PostgreSQL primary/standby replicas stay online across all three hosts. These co-located components need explicit CPU, memory, and storage budgets.
+## Servers
 
-VM 4 runs the cloud generator, bounded observer/auditor, scoped control service, and monitoring/logging backend. Reserve resources and measure these costs with monitoring enabled. The observer remains available when a server VM is sabotaged; it is not itself an HA deployment.
+| Group | At the start | At 100k | Size | Runs |
+|---|---|---|---|---|
+| Data | 3 | 3 | 4 vCPU / 8 GB, plus a 200 GB volume each | Kafka broker and controller, one PostgreSQL instance |
+| App | 1 | Up to 3 | 4 vCPU / 8 GB | API and screening copies |
+| Load generator | 1 | 1 | 8 vCPU / 16 GB | Go load generator or k6; the checker after traffic stops |
+| Monitoring | 1 | 1 | Small | Prometheus, Grafana, Loki |
+| **Total** | **6** | **Up to 8** | | |
 
-The M1 laptop uses screen 1 for Grafana and recording, screen 2 for SSH/control commands and ChatGPT. The hotspot carries visualization/control traffic rather than the benchmark requests.
+- PayStorm itself uses the data and app servers: at most 24 vCPU and 48 GB. The load generator and monitoring server only test and watch it, so report them separately.
+- Data, app, and monitoring servers are separate DOKS node pools. Labels and taints keep each kind of work on its own servers. The load generator is a separate Droplet in the same private network.
+- The three data servers stay on throughout. With only one copy of the data, killing its server could lose everything. The video should say that app servers scale beside a fixed data layer.
+- The database writer runs on the app or data servers, whichever phase 2 shows is less contended.
+- Kubernetes and system services reserve part of each server. DigitalOcean lists about 6 GB usable by applications on an 8 GB node, so Kafka and PostgreSQL need explicit memory limits.
+- Whether the CPU-Optimized sizes can be selected on this account is still to be checked before phase 2 rentals.
 
-For the initial private benchmark, the generator distributes traffic among healthy API endpoints on the three servers and records every failover attempt. This demonstrates client-side failover, not a highly available public address. Redundant public ingress is a later extension.
+DigitalOcean manages the Kubernetes control plane, so its internal elections are not visible or part of the demo.
 
 ## Transaction contract
 
-Input fields include run_id, transaction_id, account_id, merchant_id, currency, integer amount_minor, event time, and rule version. Canonical payload generation/hashing must be reproducible.
+Each HTTP request carries one transaction of about 256 bytes, over reused HTTP/1.1 connections in the private network. Fields are run_id, transaction_id, account_id, merchant_id, currency, amount_minor (whole number), event time, and rule version. Record the transport and security settings with every result.
 
-- Validate size/schema before publishing and return explicit validation or overload errors.
-- Return HTTP 202 only after Kafka acknowledges the input using the configured durability policy. It means accepted, not screened.
-- Bound in-flight work, timeouts, and retries so overload cannot grow unbounded application memory.
-- A publish timeout can be ambiguous: Kafka may have accepted a record whose HTTP response was lost.
-- Retry with the same transaction ID; separate attempt IDs and counts from unique transaction counts. Report raw HTTP RPS/202 responses alongside unique accepted IDs so retries cannot inflate throughput.
-- In the valid-input benchmark, transaction IDs identify immutable payloads. Conflicting payload reuse is a visible audit error, not a silent overwrite.
-- Required result inspection includes Kafka decisions, the SQL projection, indexed transaction lookup, and bounded reports. An absent SQL row means not materialized or unknown, not proof that no input was accepted.
+- Validate size and format before publishing, and return clear validation or overload errors.
+- Return 202 only after Kafka has the transaction on at least two servers. It means accepted, not saved.
+- Limit pending work, timeouts, and retries so overload cannot use up memory.
+- A timeout can be ambiguous: Kafka may have the transaction even though the reply was lost. Retry with the same transaction ID.
+- Reusing an ID with different content is an error that the checker reports. It is never a silent overwrite.
+- Count attempts, retries, 202 replies, and unique accepted transactions separately. Retries must not inflate the 100k figure.
 
-## Kafka topology and durability
+The 202 reply includes a receipt with the transaction's Kafka partition and offset. Lookup uses it to tell an unsaved payment from an unknown one:
 
-- Begin with 16 input partitions and 16 decision partitions. Key inputs and outputs by account_id; freeze partition counts within an ordering experiment.
-- Use replication factor 3, min.insync.replicas=2, producer acks=all, and safe leader-election settings for input and decision topics.
-- Configure and verify replicated consumer-offset/internal topics and the durable quarantine/dead-letter topic as well as the input/decision topics. Terminal quarantine outcomes are explicit failures for a valid-input completion claim.
-- Use supported idempotent-producer settings, while retaining application transaction IDs across retries and restarts.
-- Use bounded asynchronous publication and batching. An HTTP response still waits for its own input record's acknowledgement.
-- Broker/controller identities and persistent storage belong to their fixed hosts; rescheduling a container is not recovery of a missing local disk.
-- Keep retention and disk headroom sufficient for processing, replays, the entire audit, and artifact export. Reject further ingress before exhausting the experiment's safety budget.
+| Situation | Lookup shows |
+|---|---|
+| Saved in PostgreSQL | The decision and details |
+| Not saved, and the receipt points to a matching transaction in Kafka | "accepted, processing" |
+| In quarantine | "accepted, needs attention" |
+| Not saved and no valid receipt | "not found or not saved yet" |
 
-KRaft elects a controller for the metadata quorum. Transaction data uses Kafka partition leaders and in-sync replication. These are separate mechanisms and must be explained separately in the dashboard and report.
+## Kafka
 
-The single-server failure target starts from a healthy three-controller, three-broker cluster. It permits measurable election/retry delays; it is not a zero-downtime or unlimited-outage guarantee.
+- Start with 48 partitions each for transactions and decisions (estimate; test in phase 2), keyed by account_id. Generate enough evenly spread accounts to avoid a hot partition.
+- Keep 3 copies, require 2 to confirm (`min.insync.replicas=2`, `acks=all`), and use safe leader election. Apply matching durability to the quarantine and internal topics.
+- Use idempotent producers and batching. Each HTTP reply still waits for its own transaction to be stored.
+- Strimzi runs the brokers on Kubernetes. Each broker's disk stays with its data server group.
+- Keep retention well beyond the run, catch-up, and check. Stop accepting traffic before disks fill.
 
-## Worker processing and replay
+Kafka uses Raft (KRaft) to elect the controller that manages cluster metadata. Transactions themselves use partition leaders and in-sync copies. Explain these separately.
 
-1. Read a bounded input batch using one screening consumer group.
-2. Apply a deterministic ruleset frozen for the benchmark run.
-3. Publish a decision containing the original transaction ID, canonical payload hash, rule version, and outcome.
-4. Wait for the corresponding output acknowledgements.
-5. Commit only contiguous completed offsets per input partition; never advance past unfinished input records.
-6. If the worker crashes after output publication but before input-offset commit, replay can emit repeated physical decision records.
+## Screening and saving
 
-This first version uses at-least-once processing. Producer idempotence alone does not provide end-to-end request deduplication or one physical decision record per transaction. Repeated identical logical decisions are identified by ID and deterministic payload/outcome; conflicting records fail the audit.
+1. A screening worker reads a batch, applies the fixed rules, and publishes decisions.
+2. It commits its input position only after those decisions are stored, and never past unfinished records.
+3. The database writer reads decisions and bulk loads them into PostgreSQL.
+4. It commits its position only after the PostgreSQL commit.
 
-Partition ordering also does not automatically serialize concurrent code within a worker. Stateful account checks, event-time windows, recoverable account state, and exactly-once processing are separate future design milestones.
+A crash can repeat work, so processing is at-least-once. Transaction IDs and content checks make repeats harmless, and they are never counted as new transactions.
 
-## PostgreSQL persistence and recovery
+Keeping the decisions topic and writer separate means slow saves never block screening. See [PostgreSQL design](postgresql.md).
 
-A Go projector consumes Kafka decisions, batch-writes PostgreSQL, and commits contiguous decision offsets only after SQL commit. Unique IDs, content checks, and transactional aggregates make SQL replay safe without claiming an atomic Kafka/SQL transaction.
-
-CloudNativePG manages a primary and two standbys on separate VMs with persistent storage. Pin and verify required synchronous durability, eligible promotion/fencing, and failover-quorum support. Pause writes if safe commit/promotion cannot be established. PostgreSQL replication/promotion is independent of Kafka KRaft.
-
-Require SQL lookup/reporting, projector restart, primary failover, retained-decision projection rebuild, and small-fixture backup/restore checks. See [PostgreSQL design](postgresql.md).
+Bad messages get bounded retries, then go to quarantine and are never dropped silently. The benchmark sends only valid transactions, so anything in quarantine fails the run.
 
 ## Autoscaling
 
-- Keep all three server VMs powered on. Autoscaling adds screening worker replicas, not VMs.
-- Start at 1 worker replica and cap at 3, using required host anti-affinity so each runs on a different server.
-- Record worker concurrency and resource limits; Kafka/control-plane/OS resources need reserved capacity.
-- KEDA reacts to measured Kafka lag. Calibrate thresholds, polling, and stabilization rather than scheduling fake replica changes at fixed timestamps.
-- Show infrastructure-online count, desired workers, ready workers, and active screening hosts separately.
-- Rebalances and readiness delay can briefly reduce throughput. Drain safely during scale-down.
-- More replicas help only while CPU, disk, network, and partition distribution allow. A hot partition can limit useful scaling.
-- SQL projectors have separate lag, consumer-group offsets, bounded pools, and independently calibrated replica/concurrency limits. Avoid overwhelming the database while screening appears healthy.
-- After losing a host, two workers may remain ready while a third stays Pending. Maintaining the peak rate then requires N-1 resource headroom.
+KEDA adds copies; the DOKS node autoscaler adds an app server when copies no longer fit.
 
-## Observability and logging
+- **API copies** scale on requests per second, from Prometheus. Kafka backlog cannot show that the API itself is overloaded.
+- **Screening copies** scale on the Kafka transactions backlog. Copies above the partition count do nothing.
+- **Database writers** stay at a fixed, tested number. More writers could slow PostgreSQL.
+- **App servers** go from 1 to 3. Set the maximum on both the node pool and the KEDA copy limits.
+- Set CPU and memory requests so the copies fill servers as planned, and scale before servers are saturated.
+- Allow about 2 to 5 minutes for a new server to be ready (estimate; measure in the first rehearsal). Hold each traffic step until it is.
+- The load generator must keep discovering API copies and open new connections to them. Existing connections stay on the old servers, so new servers would otherwise sit idle.
+- Before dropping from 100k, raise the minimum to 2 app servers for the server kill. Drain connections and work safely when scaling down.
 
-The primary observation surface is one Grafana dashboard, not a separate custom frontend.
+The scaling must come from real load. Scripted copies at fixed times are not autoscaling.
 
-Prometheus collects application and observer metrics, Node Exporter collects host metrics, and Kafka JMX Exporter collects broker metrics. Use Kafka admin/quorum probes for required leadership fields not exposed by the selected exporter.
+## Server failure
 
-Show accepted, uniquely screened, and SQL-persisted results; raw output rate; stage/end-to-end latency; retries; screening/projection lag; audit lag; replication; scaling; and host saturation. Use CloudNativePG metrics for SQL roles, WAL, connections, commits, and replication. Observer lag and collection timestamps remain visible.
+Kill one data server at 20k per second. Two data servers remain, and they still hold every confirmed transaction.
 
-Alloy ships system/service/application logs from every VM to Loki on VM 4 with persistent local forwarding buffers and explicit retention. Logs cover elections, scaling, failures, retries, and control commands. A hard crash can lose last unwritten/unshipped operational messages; transaction durability is established through Kafka and audit, not log forwarding.
+- Choose the server running the active Kafka controller. Find it just before the kill; do not hardcode it.
+- Start only when all Kafka copies are in sync, PostgreSQL has a safe standby, and at least 2 app servers are ready.
+- Expect a short pause while Kafka leaders move, and while PostgreSQL promotes a standby if the primary was on that server. This is not zero downtime.
+- Allow only one copy of Kafka and PostgreSQL per data server, so nothing piles onto the survivors.
+- Keep DigitalOcean's automatic node replacement off. Its documentation does not say how a manually powered-off node behaves, so the rehearsal must show it.
+- Power the server back on and wait for every copy to catch up. Never cause a second failure before that.
 
-High-cardinality transaction IDs remain in records/structured log fields, not Prometheus or Loki index labels. Every run preserves the exact logging and sampling policy. Complete successful per-transaction audit records live in Kafka rather than several verbose access-log streams.
+## Capacity check
 
-See [logging requirements](logging.md) and [live benchmark specification](live-benchmark.md).
+All figures here are estimates.
 
-## Failure experiment and proof
+| Item | Estimate |
+|---|---|
+| Whole run | About 125 million transactions: ramp with 2-minute steps, 60 million in the ten-minute hold, and ten minutes at 20k |
+| Kafka data per data server | About 57 GB, since each holds a copy of everything |
+| PostgreSQL per data server | About 35 GB of rows and index, plus a capped 15 GB or so of write-ahead log |
+| Disk per data server | About 110 GB, so 200 GB volumes leave room; the 50 GB built-in disk does not |
+| CPU at 100k | About 240 microseconds per transaction across all 24 vCPU |
+| App capacity needed | Just over 8k requests/sec per app vCPU with 3 app servers, before system overhead |
 
-Discover the current KRaft controller leader, confirm all replicas/quorum members are healthy, and revalidate the target before hard-powering off its tagged VM. Preserve its disk. Run the fault control outside the failed cluster and allow only one outstanding server fault.
+If steps last longer than two minutes, recalculate the totals before the run.
 
-Observe controller election, affected input/output partition leaders, any SQL promotion, errors/retries, screening/projector reassignment, and both backlogs. Restore the VM and wait for full catch-up before another experiment.
+## Monitoring, logs, and proof
 
-Maintain deterministic IDs/manifests, independent Kafka input/output auditors, and SQL reconciliation. After generation, screening, and projection drain, compare all three stores by ID, hash, rule/outcome, and duplicate-safe report results. Reconcile Kafka inputs = unique decisions = SQL rows; observed HTTP-accepted IDs must be a subset. To claim all started valid inputs completed, include the generator's started-ID set in that equality. Repeated physical Kafka records are counted separately. Account for retries, duplicate physical records, terminal failures, ambiguous HTTP responses, and missed starts.
+- Grafana is the live screen, with an event feed. There is no custom frontend.
+- Monitoring runs on its own small server, so it survives the kill and does not slow the load generator. the project owner views and records it from the laptop.
+- Transaction IDs stay out of Prometheus and Loki labels.
+- The checker compares IDs, content, and decisions across the load generator, Kafka, and PostgreSQL. Matching totals on a dashboard are not proof.
 
-Full completion includes SQL persistence. Growing projection lag means ingestion/screening throughput alone is not the end-to-end result. Live output-record counters are not unique transaction counts. Audit-derived unique measurements may trail worker processing. A complete no-missing-accepted-transactions claim requires the final audit, not a dashboard screenshot or matching totals. Report Pass, Fail, or Inconclusive.
-
-## Deployment and budget
-
-Introduce Docker Compose locally first; add metrics/logging, manual replica experiments, then K3s/KEDA deployment. Use Compose profiles so the 8GB laptop does not need the complete four-VM stack at once.
-
-Use DigitalOcean Droplets, cloud-init, and shell scripts. Prepare and rehearse setup/export/teardown before renting. The four VMs exist for at most 24 hours, with artifact export and deletion included in that window. Cloud generation stays inside the same VPC.
-
-Initially measure 4 vCPU / 8 GiB per VM. Resource size is not a proven capacity floor. Record generator/observer contention, CPU steal, disk latency, network/packet limits, and every resize.
-
-At 100k/sec for ten minutes, input alone contains 60 million events and 15.36 GB of 256-byte payloads. Three replicas imply 46.08 GB of aggregate raw input copies; decision records, replay duplicates, PostgreSQL tables/indexes/WAL/replicas, record overhead, logs, and headroom add storage. Size retention for both topics and the audit.
-
-Export and verify compressed operational logs, dashboard/metrics data, run manifests, audit results, fault timelines, and cost evidence before destroying resources. Retention and archived artifacts must be explicit rather than implied indefinite storage.
+See [live benchmark](live-benchmark.md) and [logging](logging.md).
 
 ## References
 
-- [Kafka concepts, partitions, and retention](https://kafka.apache.org/intro/)
-- [Kafka controller quorum and combined roles](https://kafka.apache.org/44/operations/kraft/)
-- [Kafka topic durability configuration](https://kafka.apache.org/44/configuration/topic-configs/)
+- [Kafka KRaft](https://kafka.apache.org/44/operations/kraft/) and [topic durability](https://kafka.apache.org/44/configuration/topic-configs/)
+- [Strimzi](https://github.com/strimzi/strimzi-kafka-operator/releases)
 - [KEDA Kafka scaling](https://keda.sh/docs/latest/scalers/apache-kafka/)
-- [K3s HA control plane](https://docs.k3s.io/datastore/ha-embedded)
-- [k6 large-test guidance](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/)
-- [PostgreSQL persistence and HA requirements](postgresql.md)
+- [DOKS autoscaling](https://docs.digitalocean.com/products/kubernetes/how-to/autoscale/), [limits](https://docs.digitalocean.com/products/kubernetes/details/limits), and [node remediation](https://docs.digitalocean.com/products/kubernetes/how-to/configure-automatic-node-remediation/)
+- [Droplet sizes and prices](https://www.digitalocean.com/pricing/droplets) and [volume limits](https://docs.digitalocean.com/products/volumes/details/limits)
+- [k6 large tests](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/)

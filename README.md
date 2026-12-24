@@ -1,65 +1,58 @@
 # PayStorm
 
-A planned fault-tolerant payment-event screening project: generate synthetic HTTP transactions, accept them into replicated Kafka, screen them with Go workers, publish auditable decisions back to Kafka, and persist queryable results in PostgreSQL.
+A distributed payment-screening system in Go. It accepts synthetic transactions, stores them safely in Kafka, screens them, and saves every one to PostgreSQL.
 
-**Status: design only. No throughput, correctness, or recovery result has been verified yet.**
+**Status: plan agreed, nothing built yet. No speed, scaling, or recovery result has been verified.**
 
-Target: 100,000 newly accepted unique transactions/sec with matching unique screened decisions and PostgreSQL-persisted results, stable screening/projection backlogs, and reported stage/end-to-end latency. Autoscaling, recovery from one server failure, and full throughput during failure are separate claims to verify.
+## What it aims to show
 
-## Four-phase plan
+- 100,000 requests per second for ten minutes, on small servers.
+- App servers added automatically as traffic climbs from 1k to 100k.
+- A data server killed live at 20k per second, with the system recovering.
+- Proof that every confirmed transaction was saved once, with the right decision.
 
-1. Core payment screening locally.
-2. Measurement, autoscaling preparation, and automation.
-3. Four-VM cloud validation and benchmark.
-4. Demo.
-
-The [detailed plan](docs/project-plan.md) has completion checks for each implementation phase. Phase 4 remains a title only.
-
-## Core flow
+## How it works
 
 ```text
-k6 -> Go APIs -> Kafka transactions -> screening workers -> Kafka decisions
-                                                               |
-                                                               v
-                                                        SQL projectors -> PostgreSQL
+load generator -> Go API -> Kafka transactions -> screening workers -> Kafka decisions
+                                                                             |
+                                                                             v
+                                                              database writer -> PostgreSQL
 ```
 
-An HTTP 202 means Kafka acknowledged acceptance; it does not mean screening is complete. Show raw HTTP attempts/responses separately from newly accepted unique transactions: retries must not inflate the target rate. Worker replay can produce repeated physical outputs, so audits count unique transaction IDs and verify payloads and decisions.
+A 202 reply means Kafka has stored the transaction on more than one server. Screening keeps up live. PostgreSQL may lag, but must catch up within a few seconds at normal load, and within 15 minutes of traffic stopping after the 100k run. Until a payment is saved, lookup shows "accepted, processing".
 
-Versioned ALLOW/REVIEW/BLOCK rules, PostgreSQL persistence, transaction lookup, and reporting are core requirements. A Go projector batches decision-stream writes and makes replay safe through unique keys and content checks. Stateful account rules remain a later extension.
+## Three phases
 
-## Confirmed environment
+| Phase | Goal | Where | Cost (estimate) |
+|---|---|---|---|
+| 1. Make it correct | Crash any part and lose nothing | MacBook | $0 |
+| 2. Make it fast | Know how many small servers 100k needs | MacBook, then a short rental | About $2 |
+| 3. Make it scale and survive | The recorded 1k to 100k run, with a server kill | Managed Kubernetes | About $14 to $20 |
 
-| Location | Role |
-|---|---|
-| Server VMs 1-3 | API replicas, Kafka broker/controller and PostgreSQL instance per host, K3s, screening workers, and SQL projectors |
-| VM 4 | k6 generator, bounded observer/auditor/control service, Prometheus, Grafana, and Loki |
-| Laptop screen 1 | Grafana dashboard and screen recording |
-| Laptop screen 2 | Terminal/SSH, experiment controls, and ChatGPT |
+The expected total is about $22, with a hard stop at $35. Nothing that costs money is created without a yes each time.
 
-All three server VMs remain powered on for quorum/replication. KEDA scales screening from 1 to 3 workers on separate existing hosts; it does not add or power on VMs.
+## Servers in the final run
 
-Prepare locally before renting. Cloud resources exist for a maximum 24-hour window including artifact export and teardown. Start with four 4-vCPU/8-GiB VMs as a configuration to measure, not a capacity guarantee.
+| Server | Count | Size |
+|---|---|---|
+| Data (Kafka and PostgreSQL) | 3 | 4 vCPU / 8 GB, plus a 200 GB volume each |
+| App (API and screening) | 1, growing to at most 3 | 4 vCPU / 8 GB |
+| Load generator | 1 | 8 vCPU / 16 GB |
+| Monitoring | 1 | Small |
+
+PayStorm itself uses at most 24 vCPU. The load generator and monitoring server are reported separately.
 
 ## Technologies
 
-Go; Apache Kafka with KRaft; PostgreSQL with CloudNativePG; k6; Docker/Compose; K3s; KEDA; Prometheus; Grafana; Loki/Alloy; Node Exporter; Kafka JMX Exporter; DigitalOcean Droplets; cloud-init and shell scripts.
+Go, Kafka, PostgreSQL, Docker Compose, Kubernetes (DigitalOcean managed), KEDA, Strimzi, CloudNativePG, k6, Prometheus, Grafana, Loki, Alloy, and GitHub Actions. The [plan](docs/project-plan.md) says what each is for and when it is introduced.
 
-## Project documents
+## Documents
 
-- [Four-phase project plan](docs/project-plan.md)
-- [System design and guarantees](docs/system-design.md)
-- [PostgreSQL persistence, queries, and recovery](docs/postgresql.md)
-- [Live Grafana dashboard, leader failure, and proof](docs/live-benchmark.md)
-- [Centralized logging and transaction audit](docs/logging.md)
+- [Three-phase plan](docs/project-plan.md)
+- [System design](docs/system-design.md)
+- [PostgreSQL saving, lookup, and recovery](docs/postgresql.md)
+- [Final run and live screen](docs/live-benchmark.md)
+- [Logging](docs/logging.md)
 - [Progress and evidence checklist](docs/demo-checklist.md)
-
-## Deferred work
-
-[Future research](docs/future_research.md) is parked. The active priority is building, testing, and benchmarking the agreed system.
-
-## Intended result statement
-
-> On [exact hardware], achieve [measured accepted requests/sec], [unique screened decisions/sec], and [unique PostgreSQL rows/sec] for [duration], with [HTTP p99], [screening p99], and [end-to-end SQL-persistence p99] latency. During [specified failure], recover within [measured time]. Final ID/payload/outcome reconciliation found [missing, duplicate, conflicting, or incorrect results].
-
-Fill these fields only after the relevant experiments pass. Save the actual configuration, generator/observer limits, errors/retries, logging policy, and cost with the report.
+- [Future research](docs/future_research.md) (parked)

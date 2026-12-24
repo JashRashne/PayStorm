@@ -2,14 +2,25 @@
 
 The user asked that this folder stay aligned with the latest agreed project plan.
 
-- Read README.md, docs/project-plan.md, docs/system-design.md, and the task-relevant specifications before making changes.
-- Latest explicit user decisions take precedence over existing documents. Update the roadmap and every affected specification in the same change when scope, architecture, technology, infrastructure, or benchmark requirements change.
-- Treat docs/project-plan.md as the requirements/progress roadmap and docs/system-design.md as the architecture overview. Keep the PostgreSQL, live-benchmark, logging, and evidence documents consistent with them.
-- As implementation is added, keep commands, configuration, schemas/migrations, API behavior, scripts, and documents consistent. Link verification evidence before marking checklist items complete.
-- Preserve the agreed phase structure and current scope. Phase 4 remains a title only until the user expands it.
-- Research is parked in docs/future_research.md. Focus on implementation, correctness, observability, recovery, and benchmarking; do not implement research controllers or pursue paper experiments unless the user reopens that work.
-- Distinguish planned capabilities from verified behavior. Throughput and recovery claims need recorded measurements and transaction reconciliation; retries and replay records do not count as new unique transactions.
-- Keep the VM count, rental window, component placement, and resource assumptions consistent with the current plan. Do not silently add paid services or extra machines.
-- Keep documentation changes understandable to a final-year engineering student; introduce components through the planned phases.
-- Do not recreate removed generated diagrams, image prompts, or asset folders unless requested. Keep this folder focused on current project work.
-- When editing documents, check relative links, code fences, scope consistency, and preservation of the four-phase plan. Do not run infrastructure or performance tests for documentation-only changes.
+- Read README.md, docs/project-plan.md, docs/system-design.md, and the task-relevant documents before making changes.
+- The user's latest explicit decisions take precedence over existing documents. When scope, architecture, technology, servers, or benchmark requirements change, update the plan and every affected document in the same change.
+- Treat docs/project-plan.md as the roadmap and docs/system-design.md as the architecture overview. Keep the PostgreSQL, live-benchmark, logging, and checklist documents consistent with them.
+- Do not start building until the user gives a separate go-ahead. Approval of the plan or documents is not approval to build.
+- Preserve the three phases and their gates. Do not start phase 3 rentals until the phase 2 gate passes.
+- As code is added, keep commands, configuration, schemas, API behavior, scripts, and documents consistent. Link evidence before marking a checklist item complete.
+- Research is parked in docs/future_research.md. Do not work on it unless the user reopens it.
+- Separate planned capabilities from verified behavior, and label estimates. Speed and recovery claims need recorded measurements and a passing check. Retries and repeated records do not count as new transactions.
+- Keep documentation understandable to a final-year engineering student.
+- Do not recreate removed generated diagrams, image prompts, or asset folders unless requested.
+- When editing documents, check links, code fences, and consistency. Do not run infrastructure or performance tests for documentation-only changes.
+
+## Money
+
+- Never create anything that costs money without the user's yes, each time. State the expected cost and hours first.
+- Do not silently add paid services, bigger servers, or extra servers. PayStorm uses 3 data servers and at most 3 app servers, plus 1 load generator and 1 monitoring server.
+- Every cloud session needs a time limit, automatic shutdown, and a final check that no servers, clusters, volumes, or load balancers are left. The hard stop for the whole project is $35.
+
+## Git
+
+- Commits and pushes use only the user's own identity.
+- Never add an AI assistant as author, co-author, or collaborator, and never mention one in commit messages or pull requests.

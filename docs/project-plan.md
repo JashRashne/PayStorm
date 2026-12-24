@@ -1,125 +1,155 @@
-# PayStorm: four-phase plan
+# PayStorm: three-phase plan
 
-Status: design and preparation only. No implementation, capacity, or recovery result is verified yet.
+Status: plan agreed; nothing is built. No capacity, scaling, or recovery result has been verified yet.
 
-This file is the requirements and progress roadmap. The [system design](system-design.md) and linked PostgreSQL, dashboard, logging, and evidence specifications provide the supporting details. Keep them synchronized with the latest user decisions as implementation proceeds.
+This file is the requirements and progress roadmap. The [system design](system-design.md) and the [PostgreSQL](postgresql.md), [live benchmark](live-benchmark.md), [logging](logging.md), and [evidence](demo-checklist.md) documents hold the details. Sizes, times, and costs marked "estimate" stay estimates until they are measured.
 
-Current priority: implement, test, and benchmark the agreed system. [Future research](future_research.md) is parked and adds no tasks or completion gates to these phases.
+[Future research](future_research.md) is parked and adds no tasks to these phases.
 
-## Agreed scope and constraints
+## Goal
 
-- Build a synthetic payment-event screening pipeline: HTTP APIs -> Kafka transactions -> Go screening workers -> Kafka decisions -> Go projector -> PostgreSQL.
-- Use simple, deterministic, versioned rules producing ALLOW, REVIEW, or BLOCK.
-- Kafka retains inputs and decisions. PostgreSQL persistence, transaction lookup, and reports are core requirements. A separate projector batches and deduplicates SQL writes; stateful account rules remain a future extension.
-- Use exactly four cloud VMs: three fixed servers and one generator/observer. Keep the cloud experiment within a maximum 24-hour rental window; prepare locally before renting.
-- Keep all three server VMs online for Kafka/KRaft replication and quorum. Autoscale screening workers from 1 to 3 across the existing servers; do not describe this as VM provisioning or power-on.
-- Begin with a 4-vCPU/8-GiB-per-VM configuration to measure. This is not a proven minimum or a guarantee of 100k/sec.
-- Keep benchmark traffic within the cloud private network. Laptop screen 1 displays/records Grafana; screen 2 holds the terminal, controls, and ChatGPT.
-- Target 100,000 newly accepted unique transactions/sec with matching unique screened and SQL-persisted results and stable screening/projection backlogs. Report measured limits if the target is not reached.
-- Keep the ramp/failure scenario separate from the ten-minute sustained-throughput claim and from an optional 100k/sec-under-failure capacity claim.
+Build a distributed system in Go that accepts synthetic payment transactions, stores them safely in Kafka, screens them, and saves every one to PostgreSQL. It should:
+
+- Accept 100,000 new unique transactions per second for ten minutes, on small servers.
+- Add app servers automatically as traffic climbs from 1k to 100k.
+- Survive a data server being killed live at 20k per second.
+- Prove afterwards that every confirmed transaction was saved once, with the right decision.
+- Teach Kubernetes, Kafka, Prometheus, Grafana, and how systems at scale work.
+
+The final run is screen-recorded for a YouTube video that explains the project.
+
+## Agreed decisions
+
+| Topic | Decision |
+|---|---|
+| What counts as a request | One transaction per HTTP request, about 256 bytes, confirmed with 202 only after Kafka has replicated it |
+| 100k target | A firm target: 100k newly accepted unique transactions/sec for ten minutes, with screening keeping up live |
+| PostgreSQL | May lag, but must catch up: within 15 minutes of traffic stopping after the 100k run, and within a few seconds at normal load |
+| Lookup before saving | A confirmed payment that is not saved yet shows as "accepted, processing" |
+| Zero loss | Every confirmed ID is in PostgreSQL exactly once with the right decision, and quarantine is empty |
+| Servers | 3 data servers and 1 to 3 app servers, each 4 vCPU / 8 GB; 24 vCPU at most, fewer if phase 2 shows it is possible |
+| Test servers | 1 load generator (8 vCPU / 16 GB) and 1 small monitoring server, reported separately |
+| Kubernetes | DigitalOcean managed Kubernetes (DOKS) |
+| Autoscaling | KEDA adds app copies; the DOKS node autoscaler adds app servers, never above 3 |
+| Server kill | One data server, at 20k/sec, with at least 2 app servers running |
+| Database choice | PostgreSQL with bulk loading behind a small storage interface; test ScyllaDB only if tuned PostgreSQL stays well below the required rate |
+| Budget | About $22 expected (estimate), less if possible, and $35 as the hard stop |
 
 ## Agreed technologies
 
-| Technology | Role |
-|---|---|
-| Go | HTTP APIs, screening workers, SQL projectors, observer/auditor, and scoped experiment-control service |
-| Apache Kafka with KRaft | Replicated transaction/decision topics, partitioning, replay, and metadata-controller election |
-| PostgreSQL + CloudNativePG | Unique queryable decisions, reports, replicated database instances, and safe failover on K3s |
-| k6 | Configurable HTTP arrival-rate tests, staged ramps, client outcomes, and missed-start reporting |
-| Docker and Docker Compose | Packaging and lightweight local development |
-| K3s | Application scheduling and a three-server HA Kubernetes control plane |
-| KEDA | Kafka-lag-based worker autoscaling |
-| Prometheus | Application, Kafka, infrastructure, and experiment metrics |
-| Grafana | Single-screen live dashboard and log exploration |
-| Loki and Grafana Alloy | Centralized operational-log storage, collection, and forwarding |
-| Node Exporter and Kafka JMX Exporter | VM and Kafka metric collection |
-| DigitalOcean Droplets | The four cloud VMs |
-| cloud-init and shell scripts | Reproducible setup, deployment, experiments, evidence export, and teardown |
+| Technology | Role | First used |
+|---|---|---|
+| Go | API, screening workers, database writer, checker, and 100k load generator | Phase 1 |
+| Apache Kafka (KRaft mode) | Replicated transactions, decisions, and quarantine topics | Phase 1 |
+| PostgreSQL | Unique saved decisions, lookup, and reports | Phase 1 |
+| Docker and Docker Compose | Packaging and local development | Phase 1 |
+| GitHub Actions | Formatting, static checks, and tests | Phase 1 |
+| Prometheus and Grafana | Metrics and the live screen | Phase 2 |
+| k6 | Small and medium load tests | Phase 2 |
+| kind or k3d | Small local Kubernetes cluster for practice | Phase 2 |
+| KEDA | Scales API and screening copies | Phase 2 locally, phase 3 in the cloud |
+| DigitalOcean Droplets and Volumes | Rented servers and data disks | Phase 2 cloud session |
+| DigitalOcean managed Kubernetes | Runs the system and adds app servers | Phase 3 |
+| Strimzi | Runs Kafka on Kubernetes | Phase 3 |
+| CloudNativePG | Runs PostgreSQL with two standbys and failover | Phase 3 |
+| Loki and Grafana Alloy | Central logs | Phase 3 |
+| Node Exporter and Kafka JMX Exporter | Server and Kafka metrics | Phase 3 |
+| Shell scripts and doctl | Setup, export, shutdown, and cost limits | Phase 2 |
 
-Introduce these in the phases below rather than trying to learn or run the full stack at once. Pin compatible versions before implementation.
+Pin compatible versions before using each one.
 
-## Phase 1 — Core payment screening locally
+## Spending rules
 
-Goal: understand and verify one complete transaction before adding orchestration or high load.
+- Nothing that costs money is created without the project owner's yes, each time. State the expected cost and hours first.
+- No rentals until everything works on the laptop. No phase 3 until phase 2 shows the target is within reach.
+- Autoscaling can never go above 3 app servers.
+- Every session has a time limit, after which a script deletes servers, clusters, disks, and anything else that bills. Powered-off servers still cost money.
+- After each session, check that nothing is left running, including volumes and load balancers.
+- Set a DigitalOcean billing alert at $10. It only sends an email; the shutdown script is the real protection.
+- $35 is the hard stop. If money gets tight, drop the second rehearsal before the final run.
 
-- Define the input/decision schemas, deterministic IDs, integer monetary amounts, canonical payload hashes, and rule versions.
-- Build the Go ingestion API. Validate input, use bounded pending work, and return 202 only after Kafka acknowledges the input.
-- Start one local Kafka broker and one PostgreSQL instance in Docker Compose, with separate Kafka input/decision topics. This is a development setup, not the fault-tolerance topology.
-- Build one Go worker that consumes inputs, evaluates independent fraud rules, and publishes decisions back to Kafka.
-- Commit only contiguous completed input offsets after corresponding decision records are acknowledged.
-- Build a separate Go projector: consume Kafka decisions, batch-write PostgreSQL, and commit contiguous decision offsets only after SQL commit. Use a unique (run_id, transaction_id) key and validate duplicate content.
-- Add migrations, indexed transaction lookup, bounded merchant/time-window reports, and aggregates updated only for new rows in the same SQL transaction. Avoid uncoordinated Kafka/SQL dual-writes.
-- Treat processing as at-least-once: worker crashes can create repeated physical decision records. Preserve transaction IDs and deterministic decisions; never count retries/replays as additional unique completions.
-- Define conflicting payload reuse as an audit error. Do not silently claim global request deduplication from producer idempotence alone.
-- Add structured Go application logs and useful health/readiness endpoints.
-- Add bounded retry and durable quarantine for poison/conflict records; never silently skip accepted events. Terminal failures remain explicit and fail the valid-input completion claim.
-- Add CI checks for Go formatting/static checks, deterministic rule tests, and the focused Kafka/SQL replay integration checks.
-- Add an observer/auditor that reconciles Kafka inputs, decisions, and unique SQL rows by ID, hash, rule version, and outcome. Exercise projection rebuild from retained decisions and a small-fixture backup/restore.
-- Add focused checks for validation, screening replay around Kafka publication/offset commit, projector replay around SQL/offset commit, ambiguous timeouts, conflicting IDs, and duplicate-safe reports.
-- Provide a lightweight Compose profile suitable for the M1 laptop; leave the full observability/orchestration stack out of the default profile.
+Cost estimate:
 
-Exit checks:
+| Session | Servers | Estimate |
+|---|---|---|
+| Phase 1 and local phase 2 | MacBook | $0 |
+| Phase 2 cloud measurement, about 4 hours | Up to 4 | About $2 |
+| Phase 3: two rehearsals and the final run | 6 to 8 | About $14 to $20 |
 
-- One submitted transaction has an acknowledged Kafka input, an expected Kafka decision, and a queryable PostgreSQL row.
-- Worker restart/replay leaves no unexplained missing logical decisions in a small deterministic run.
-- Repeated outputs are identified and do not inflate unique SQL rows, aggregates, or completion counts.
-- A documented command starts the local flow, and an audit report explains its result.
+Using cheaper shared servers for the first rehearsal and keeping both rehearsals to 4 hours could bring the total to about $16 (estimate).
 
-## Phase 2 — Measurement, autoscaling preparation, and automation
+## Step 0: Settle the plan ($0)
 
-Goal: make behavior visible and prepare every cloud operation before the 24-hour rental window.
+- [x] Agree the plan and update these documents.
+- [x] Check account limits: 10 servers (8 needed), 2 TB of volumes (600 GB needed), and load balancers all fit.
+- [ ] Check that the 4 and 8 vCPU CPU-Optimized sizes can be selected. Do this before the phase 2 cloud session.
+- [ ] The project owner gives a separate go-ahead to start building.
 
-- Write k6 scripts with one new transaction per arrival-rate iteration and one transaction per HTTP request, configurable rates, reproducible IDs/payloads, connection reuse, and response checks. Keep retry attempts separately paced/accounted for; configured new-transaction arrival rate, actual HTTP attempts, 202 responses, and unique accepted IDs are distinct.
-- Implement bounded retry behavior with the same transaction ID. Preserve generator accounting so ambiguous responses can be reconciled.
-- Add Prometheus instrumentation, Node Exporter, and Kafka JMX Exporter. Expose controller role/epoch and partition leadership through supported Kafka tooling/admin probes where exporter coverage is insufficient.
-- Build one Grafana dashboard for recording: accepted, uniquely screened, and uniquely SQL-persisted rates; raw output records; audit progress; stage/end-to-end latency; screening/projection lag; worker counts; server/database roles; and timestamped events/logs.
-- Expose observer/audit lag separately. Live unique-result accounting may trail worker completion; show Pending or Stale rather than an invented real-time guarantee.
-- Collect operational logs from all four VMs through Alloy into Loki. Configure persistent local buffers, source labels, retention, logging-gap indicators, and compressed export. Keep complete transaction audit records in Kafka.
-- Build a small authenticated Go experiment-control service invoked from the terminal on screen 2. Restrict it to the experiment's tagged VMs and record commands, results, and observed effects.
-- Prepare cloud-init and shell scripts to provision/configure the four machines, deploy, check readiness, export artifacts, and destroy resources. Do not create paid resources in this phase.
-- Prepare three fixed Kafka broker/controller processes with persistent storage and replicated application/internal topics. Keep broker storage tied to the correct host; pod movement is not disk recovery.
-- Prepare CloudNativePG with a primary and two standbys across the three server VMs, persistent volumes, required synchronous durability, safe eligible promotion/fencing, migrations, and metrics. Pin and verify supported failover/quorum behavior; writes pause if safe commit/promotion requirements cannot be met. See [PostgreSQL design](postgresql.md).
-- Prepare K3s application scheduling and KEDA worker scaling from 1 to 3, with required host anti-affinity, explicit worker concurrency/resource limits, and calibrated stabilization settings.
-- Tune projector batches and bounded connection pools; expose separate projection lag and add an independent 1-to-3 projector scaler only where measurements justify it. More SQL clients do not automatically increase database capacity.
-- Demonstrate manual worker scale-up on small local fixtures before enabling automatic scaling. Rehearse manifests and controls without trying to run the full three-server HA stack on the 8GB MacBook.
-- Prepare leader discovery, guarded single-VM power-off, restore/catch-up checks, full ID reconciliation, and budget/time-bound teardown commands.
-- Add repeatable commands, pinned versions, a short operational runbook, SQL query-plan checks, and Go CPU/allocation profiles for bottleneck investigation. Keep benchmark transport/auth configuration and credential handling explicit; private-only service ports and scoped control credentials belong in deployment configuration.
+## Phase 1: Make it correct (MacBook, $0)
 
-Exit checks:
+Goal: one complete, crash-safe path before any high load or Kubernetes.
 
-- A small run reconciles inputs and unique decisions and reports duplicate/conflicting records accurately.
-- Grafana and Loki make throughput, lag, errors, source freshness, and logging gaps visible.
-- Monitoring overhead and the observer's own lag are measurable.
-- Deployment, experiment, export, and teardown commands are ready; no cloud rental has started.
-- A readiness checklist defines when scaling, fault injection, and benchmark claims may proceed.
+1. Run one Kafka broker and one PostgreSQL instance in Docker Compose. This is for development, not fault tolerance.
+2. Define the transaction and decision formats: IDs, whole-number amounts, payload hashes, and rule versions.
+3. Build the Go API. It validates input, limits pending work, and returns 202 only after Kafka stores the transaction.
+4. Build the screening worker. It reads transactions, applies simple ALLOW/REVIEW/BLOCK rules, and publishes decisions to Kafka.
+5. Build the separate database writer. It bulk loads decisions into PostgreSQL behind a small storage interface.
+6. Commit Kafka progress only after the next step is safely stored, and never skip unfinished records.
+7. Add bounded retries, quarantine for bad messages, and duplicate protection. The retry and dead letter design in FlowForge is a good starting point.
+8. Add transaction lookup, including "accepted, processing", and simple reports.
+9. Add a small backup and restore test, and a rebuild of the database from Kafka decisions.
+10. Build the checker, which compares confirmed IDs, Kafka, and PostgreSQL by ID, content, and decision.
+11. Add structured app logs, health checks, and GitHub Actions checks.
+12. Crash the API, worker, and writer midway and run the checker each time.
 
-## Phase 3 — Four-VM cloud validation and benchmark
+Build for speed from the start: small messages, batched Kafka writes, and bulk database loads. Keep the local setup within about 4 to 5 GB of Docker memory (estimate) on the 8 GB laptop.
 
-Goal: measure capacity, demonstrate pressure-driven scaling, and verify single-server recovery within the rental window.
+Done when:
 
-- Provision exactly three fixed server VMs and one generator/observer VM in the same private network; record creation times, sizes, storage, configuration, and the 24-hour teardown deadline.
-- On each server run one Kafka broker/controller, K3s server, and CloudNativePG PostgreSQL instance; spread API/projector replicas across the hosts. Configure 16 partitions initially, replication factor 3, min.insync.replicas=2, acks=all, replicated offsets, and safe leader election for both input/output durability.
-- Run k6, Prometheus, Grafana, Loki, and the bounded observer/control services on VM 4. Reserve resources and calibrate generator capacity with observability enabled.
-- Smoke-test ingestion, Kafka decisions, SQL persistence/queries, Kafka/database replication, safe failover settings, storage, clocks, logging, endpoint failover, and monitoring before increasing load.
-- Start near 1k requests/sec and ramp through measured stages toward 100k/sec. Let genuine pressure trigger 1 -> 2 -> 3 screening workers on separate servers.
-- Record scaling triggers, desired/ready workers, readiness/rebalance delays, lag, resource limits, actual client outcomes, and audit lag. Do not force scripted replicas and call that automatic scaling.
-- Rehearse screening worker, projector, broker, and SQL-primary failures separately, restoring health and checking replay/idempotency between experiments.
-- Run the continuous 10-15 minute ramp/failure scenario: reach three active screening hosts, hold a calibrated rate, identify the current KRaft controller leader, hard-stop its VM with healthy-quorum preconditions, continue traffic, observe controller/partition elections, any SQL promotion, retries and both backlogs, restore the VM, and wait for catch-up.
-- Distinguish Kafka metadata consensus, partition replication, PostgreSQL streaming replication/promotion, and K3s/etcd leadership; do not label every failover as Kafka Raft.
-- Attempt the separate ten-minute healthy-cluster benchmark at 100k newly accepted unique transactions/sec with matching unique screened and SQL-persisted throughput, stable screening/projection backlogs, and measured stage/end-to-end latency. Calibrate transport, payload size, rules, batching, and retention explicitly.
-- Investigate the limiting resource before any resize, remain within four VMs and the agreed rental budget, and record every configuration change.
-- Stop generation, drain screening and SQL projection, let auditors catch up, and compare Kafka input/decision IDs, SQL rows, hashes, outcomes, duplicate-safe reports, and client accounting. Pending evidence is not a passing audit.
-- Export dashboard definitions, metrics, compressed logs, run manifests, audit findings, failure timelines, hardware/configuration, and cost evidence before teardown.
-- Destroy paid resources within the maximum 24-hour window. Reserve time for investigation, audit/export, and cleanup rather than spending the entire window generating load.
+- One transaction goes from the API to PostgreSQL and can be looked up.
+- Crashing any one component midway loses nothing and saves nothing twice.
+- One documented command starts everything, and the checker explains its result.
 
-Exit checks:
+## Phase 2: Make it fast (MacBook, then about $2)
 
-- Real telemetry demonstrates worker scale-up and safe scale-down.
-- Loss/recovery results are supported by Kafka-to-SQL ID/content audit after the server failure; verify database failover and projection rebuild.
-- Report accepted, uniquely screened, and uniquely SQL-persisted rates; p99 stage/end-to-end latency; errors/retries; both backlogs; recovery; generator/observer limits; hardware; and cost. A growing SQL backlog means the full-persistence benchmark has not passed.
-- If 100k/sec is not reached, report measured capacity and the bottleneck rather than a configured target or brief spike.
-- The private benchmark uses client-side endpoint distribution/failover, not an unimplemented HA public address.
-- Full 100k/sec during a server outage remains a separate N-1 capacity claim.
-- All required artifacts are readable off the rented VMs before destruction.
+Goal: know, with measurements, how many small servers 100k needs.
 
-## Phase 4 — Demo
+1. Add Prometheus, Grafana, and k6. Build the small Go load generator, which records every confirmed ID.
+2. Measure, fix the slowest part, repeat, and log every gain with before and after numbers.
+3. Tune PostgreSQL bulk loading as a main job of this phase.
+4. Practise Kubernetes and KEDA on a small local cluster, with fixtures small enough for the laptop.
+5. Write and test the setup, export, shutdown, and cost-limit scripts.
+6. With the project owner's yes, rent up to 4 small servers for about 4 hours. Measure one app server, the PostgreSQL save rate with a synchronous standby, Kafka, and the load generator on its own.
+
+Go on to phase 3 only if:
+
+- Each app vCPU handles about 10k requests per second, API and screening together. The minimum for 3 app servers is just over 8k (100k / 12 vCPU), before any system overhead.
+- PostgreSQL saves about 43k transactions per second on the planned data server.
+- The load generator exceeds 100k on its own and records confirmed IDs correctly.
+- Setup and shutdown scripts work, and nothing is left running afterwards.
+
+These thresholds are estimates. If one is missed, tune again before renting more. If tuned PostgreSQL stays well below 43k, test ScyllaDB next. If 24 vCPU is not enough, report the measured limit and decide with the project owner; do not add bigger servers silently.
+
+Done when: the number of small servers needed for 100k is known, with measurements behind it.
+
+## Phase 3: Make it scale and survive (about $14 to $20)
+
+Goal: the recorded run, on Kubernetes, with proof.
+
+1. Set up managed Kubernetes with three server groups: data (fixed at 3), app (1 to 3), and monitoring (1). Create the load generator separately in the same private network.
+2. Run Kafka with Strimzi and PostgreSQL with CloudNativePG, with a copy on each data server and a 200 GB volume on each.
+3. Set up KEDA, the app server autoscaler with its limit of 3, central logs, and the Grafana live screen.
+4. **First rehearsal, on cheaper servers:** scaling, new servers receiving traffic, and killing an app server.
+5. **Second rehearsal:** the full run, including killing a data server. Check how DigitalOcean treats a powered-off node.
+6. **Final recorded run:** ramp from 1k to 100k, hold for ten minutes, drop to 20k, kill a data server, recover, stop traffic, and check every payment. See the [run sheet](live-benchmark.md).
+7. Export the metrics, logs, checker results, configuration, and cost. Then delete everything and confirm nothing is left.
+8. Write up the results, including the tuning story, and make the video.
+
+Done when:
+
+- The recording shows real scaling, ten minutes at 100k, and recovery from the kill.
+- The checker passes: zero confirmed transactions lost, duplicated, or wrong.
+- PostgreSQL caught up in time, or the real time is reported.
+- The cost per hour and total cost are recorded, and nothing is still billing.
+
+If a target is missed, report the measured result and its cause.

@@ -1,88 +1,88 @@
-# PostgreSQL persistence, queries, and recovery
+# PostgreSQL saving, lookup, and recovery
 
-Status: required core capability, not implemented or benchmarked yet.
+Status: planned. Nothing here is built or measured yet.
 
-## Role and flow
+## Role
 
 ```text
-HTTP API -> Kafka transactions -> screening workers -> Kafka decisions
-                                                          |
-                                                          v
-                                                   SQL projectors -> PostgreSQL
+API -> Kafka transactions -> screening -> Kafka decisions -> database writer -> PostgreSQL
 ```
 
-Kafka retains durable input and decision streams. PostgreSQL provides an idempotent, queryable projection of final decisions and reports. A separate projector avoids a fragile direct dual-write from the HTTP API or screening worker to Kafka and SQL.
+Kafka protects a transaction from the moment it is confirmed. PostgreSQL is the lasting, searchable record. It may lag behind Kafka, but every confirmed transaction must reach it.
 
-HTTP 202 still means Kafka acknowledged input acceptance. A transaction is screened when its decision is acknowledged in Kafka, and fully persisted when the SQL row commits under the configured durability policy. Dashboard and report show all three stages independently.
+## How far it may lag
 
-PostgreSQL is required for project completion. A run that reaches 100k accepted/sec but accumulates a SQL projection backlog does not meet the full end-to-end persistence benchmark.
+| Situation | Limit |
+|---|---|
+| Normal load, with no earlier backlog | A few seconds; start with 5 seconds at p99 as a working target |
+| After the 100k run | Fully caught up within 15 minutes of traffic stopping |
 
-## Data and API
+The backlog starts during the ramp and grows through the 100k hold. It also drains slowly during the ten minutes at 20k, when new transactions still arrive. Estimated catch-up after traffic stops, using the run in the [system design](system-design.md):
 
-- Use a unique key on (run_id, transaction_id) in the decisions table.
-- Store canonical input hash, account/merchant IDs, integer amount_minor, currency, decision, reasons, rule_version, event time, and relevant processing timestamps.
-- Replayed identical decisions are no-ops; compare hash/rule/outcome rather than silently ignoring an inconsistent duplicate.
-- Record conflicting IDs/payloads/outcomes as durable conflicts and fail the valid-input audit.
-- Use only necessary indexes and inspect query plans with realistic row counts.
-- Provide GET /transactions/{id} scoped by run_id for persisted decisions. An absent row means not materialized or unknown; it does not prove the request was never accepted.
-- Provide bounded, indexed reports for decision counts and merchant/time-window summaries.
-- Keep reporting/lookup requests out of the ingestion benchmark unless explicitly included in a separate mixed-workload test. Use the primary for lookup and final audit consistency; any future replica-read mode must expose its lag and weaker freshness.
-- If aggregate tables are maintained, update them only for newly inserted decisions in the same SQL transaction. Replays must not double-count results.
+| Save rate | Catch-up time (estimate) |
+|---|---|
+| 30k/sec | About 35 minutes |
+| 43k/sec | About 15 minutes |
+| 50k/sec | About 8 minutes |
 
-## Projector and replay
+These assume the save rate holds during the server kill, which it may not. Also report the time from the end of the 100k hold, which is longer. If the limit is missed, report the real time.
 
-1. Consume bounded batches from the Kafka decision topic using a separate projector consumer group.
-2. Stage and batch-insert/upsert with a bounded connection pool and controlled batch size/time.
-3. Commit the SQL transaction using the required synchronous durability policy.
-4. Commit only the highest contiguous completed Kafka offset for each decision partition.
-5. After a crash between SQL commit and Kafka commit, replay is safe because SQL uniqueness and content checks identify existing records.
+Growing lag during the 100k hold is expected and does not fail the run. Missing transactions, or never catching up, does.
 
-Do not claim an atomic Kafka-and-SQL transaction. The guarantee is at-least-once delivery with idempotent SQL effects. Bounded retry/quarantine handling must account for poison/conflict records without silently dropping accepted valid transactions. Any terminal error in the valid-input benchmark fails full completion.
+## Table and lookup
 
-Database outages cause projector lag; screening can continue while Kafka has safe retention/headroom. Admission control eventually rejects overload before memory or retained-record budgets are exhausted. Restore/catch-up behavior is measured.
+- Use a unique key on (run_id, transaction_id). Use compact, mostly increasing IDs to keep the index fast.
+- Store the payload hash, account, merchant, amount_minor, currency, decision, reasons, rule version, and timestamps.
+- Keep only the unique index during the run. Add report indexes after catch-up.
+- `GET /transactions/{id}` returns the saved decision. If it is not saved yet, use the receipt from the 202 reply to show "accepted, processing". The [system design](system-design.md) lists every case.
+- Provide simple reports with bounded queries: counts by decision, and totals by merchant and time window.
+- Leave lookups and reports out of the 100k load, and say so in the results.
 
-Keep screening lag and projection lag separate. Calibrate separate projector concurrency/replica limits and, if useful, a separate KEDA scaler. Adding database clients is not automatically more throughput.
+## Database writer
 
-## Placement and HA
+1. Read a batch of decisions from Kafka.
+2. Bulk load it with `COPY` into a staging table.
+3. Insert into the main table, skipping identical transactions that are already there.
+4. Compare content for skipped rows, and record any conflict.
+5. Commit in PostgreSQL, then commit the Kafka position.
 
-Use three PostgreSQL instances, one per server VM, managed by CloudNativePG on K3s: one primary and two standbys, persistent volumes, and required cross-host placement. No fifth VM or managed database is added.
+If the writer crashes between the last two steps, it repeats the batch safely. This is at-least-once delivery with duplicate-safe saves, not one transaction across Kafka and PostgreSQL.
 
-Pin a compatible CloudNativePG/PostgreSQL/K3s version set and verify its supported synchronous replication, failover eligibility, fencing, and storage behavior. The desired policy acknowledges commits only after at least one synchronous standby has received the required WAL, and does not silently relax durability when that standby requirement cannot be met.
+- Keep the number of writers and connections fixed and tested. Do not autoscale them.
+- If PostgreSQL is down, screening continues and Kafka holds the backlog, within its disk budget.
+- Conflicts and bad records are kept and reported. Any of them fails the benchmark check.
 
-Synchronous replication alone is not permission to promote an arbitrary stale standby. Verify the operator's safe promotion/failover-quorum behavior for the pinned release, including any feature maturity limits. If it cannot establish a safe candidate, writes pause instead of forcing unsafe promotion.
+## If PostgreSQL is too slow
 
-PostgreSQL streaming replication/failover is distinct from Kafka KRaft and the K3s etcd quorum. The dashboard must not call a PostgreSQL promotion a Kafka Raft election.
+Tuning it to about 43k saves per second (estimate) on a 4 vCPU / 8 GB data server is a main job in phase 2. Test with the unique index and a synchronous standby, alongside Kafka.
 
-Replicas co-located with Kafka and K3s contend for CPU, RAM, disk, and network. Reserve resources, bound pools/batches, observe WAL growth and replication lag, and benchmark this complete stack. Four 4-vCPU/8-GiB VMs are only the initial experiment configuration.
+In [one published test](https://www.tigerdata.com/learn/testing-postgres-ingest-insert-vs-batch-insert-vs-copy), batched inserts reached about 31k to 38k rows per second and `COPY` passed 230k. That used 8 CPUs and a table definition without indexes, so expect less here.
 
-## Failure and rebuild checks
+Keep database code behind one small interface. If tuned PostgreSQL stays well below 43k, test ScyllaDB next, and update these documents before switching.
 
-- Stop the SQL primary in an isolated rehearsal. Verify the chosen standby, fencing, reconnection, and acknowledged-row reconciliation.
-- Stop a synchronous standby and verify the configured durability requirement remains enforced.
-- During the whole-server sabotage, observe any database promotion separately from Kafka controller/partition elections.
-- Confirm no duplicate SQL rows or double-counted aggregates after projector restarts and replays.
-- Rebuild an empty projection from retained Kafka decisions and compare IDs, hashes, rule outcomes, and summaries.
-- Exercise backup/restore on a small deterministic local fixture; replication is not a backup.
-- Keep retention long enough for replay, audit, and export; the four-VM/24-hour budget still applies.
+## Copies and failover
 
-## Observability and final proof
+- CloudNativePG runs one primary and two standbys, one on each data server, on the data volumes.
+- A save counts only when at least one standby also has it. Do not relax this automatically.
+- Pin versions, and check how the chosen release promotes a standby safely. If it cannot do so safely, saves pause and Kafka holds the backlog.
+- PostgreSQL failover is separate from Kafka's Raft election. Label them separately on screen.
 
-Collect projector throughput/lag, batches, commit latency, retries, connection-pool pressure, SQL conflicts, WAL/disk growth, replication lag, primary role, failover, and query latency. CloudNativePG exposes Prometheus metrics; use those before adding a redundant exporter.
+## Checks
 
-Extend run accounting:
+- Phase 1: writer crash and replay, rebuild from Kafka decisions, and a small backup and restore. Copies are not backups.
+- Phase 2: save rate, commit time, disk use, and log growth under sustained load.
+- Phase 3 rehearsal: stop the primary, then a standby, and check that nothing committed is lost.
 
-- S: unique inputs actually started by the generator.
-- H: unique IDs with observed HTTP acceptance.
-- K: unique IDs in the committed Kafka input.
-- D: unique IDs in the committed Kafka decision topic.
-- P: IDs in unique PostgreSQL decision rows.
+## Final proof
 
-After all processing and auditors drain, require H subset K and K = D = P for accepted-input completion, checking content and rules in addition to IDs. To claim every started valid transaction completed, require S = K = D = P with zero terminal failures. Explain ambiguous HTTP responses and repeated Kafka records separately.
+- S: unique transactions the generator started.
+- H: unique IDs it saw confirmed with a 202.
+- K: unique IDs in Kafka transactions.
+- D: unique IDs in Kafka decisions.
+- P: unique IDs in PostgreSQL.
 
-Live completion counters are provisional. A final result requires SQL-versus-Kafka set/content reconciliation. Report accepted/sec, uniquely screened/sec, uniquely persisted SQL rows/sec, end-to-end latency, both backlogs, and audit status separately.
+After traffic stops and the backlog reaches zero, require every ID in H to be in K, and K = D = P, with matching content and correct decisions, and an empty quarantine. K can be larger than H when a reply was lost. To claim every started transaction completed, also require S = K.
 
 ## References
 
-- [CloudNativePG replication and durability](https://cloudnative-pg.io/documentation/current/replication/)
-- [CloudNativePG safe failover](https://cloudnative-pg.io/docs/1.31/failover/)
-- [CloudNativePG Prometheus monitoring](https://cloudnative-pg.io/documentation/current/monitoring/)
+- [CloudNativePG replication](https://cloudnative-pg.io/documentation/current/replication/), [failover](https://cloudnative-pg.io/docs/1.31/failover/), and [monitoring](https://cloudnative-pg.io/documentation/current/monitoring/)

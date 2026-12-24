@@ -1,84 +1,83 @@
 # Progress and evidence checklist
 
-All items are currently incomplete. Mark an item complete only after recording its verification evidence. The [four-phase plan](project-plan.md) defines implementation order; these are the checks required to substantiate results.
+Nothing has been built or measured yet. Mark an item complete only after recording its evidence. The [three-phase plan](project-plan.md) gives the order.
 
-## Local flow and correctness
+## Before building
 
-- [ ] One transaction flows through HTTP -> Kafka input -> worker -> Kafka decision -> projector -> PostgreSQL.
-- [ ] Transaction lookup/reports return expected persisted results.
-- [ ] Projector offsets follow SQL commits; replay does not duplicate SQL rows or aggregates.
-- [ ] HTTP 202 waits for the input acknowledgement.
-- [ ] Independent fraud rules produce expected versioned decisions.
-- [ ] Offsets commit only after corresponding output acknowledgements, without skipping unfinished inputs.
-- [ ] Crash checks around publication and offset commits explain replay behavior.
-- [ ] Repeated physical outputs do not inflate unique decision counts.
-- [ ] Conflicting IDs/payloads and wrong outcomes appear as audit errors.
-- [ ] Validation, timeout, retry, and bounded-overload paths are exercised.
-- [ ] Rebuild the projection from retained decisions and exercise small-fixture backup/restore.
+- [x] Plan agreed and documents updated.
+- [x] Account limits checked: 10 servers, 2 TB of volumes, and load balancers fit the plan.
+- [ ] CPU-Optimized 4 and 8 vCPU sizes can be selected (needed by the phase 2 cloud session).
+- [ ] The project owner has given the go-ahead to build.
 
-Evidence: reproducible commands and a deterministic Kafka-versus-SQL audit.
+## Phase 1: correct
 
-## Metrics, logs, and Grafana
+- [ ] One transaction goes from the API through Kafka and screening to PostgreSQL.
+- [ ] The API returns 202 only after Kafka stores the transaction.
+- [ ] Screening gives the expected, versioned decisions.
+- [ ] Kafka positions are committed only after the next step is stored.
+- [ ] Retries and repeated messages never create a second saved row.
+- [ ] The same ID with different content is reported as an error.
+- [ ] Bad messages go to quarantine and are never dropped.
+- [ ] Lookup shows saved, "accepted, processing", quarantined, and not found correctly.
+- [ ] Reports return the expected results.
+- [ ] Backup and restore, and a rebuild from Kafka, work on a small data set.
+- [ ] Crashing the API, worker, and writer midway loses nothing and duplicates nothing.
+- [ ] GitHub Actions runs formatting, static checks, and tests.
 
-- [ ] k6 accounts for target rate, started attempts, accepted responses, retries, terminal errors, and missed starts.
-- [ ] Prometheus receives application/observer metrics and Node/Kafka JMX exporter metrics.
-- [ ] Leadership probes supply controller ID/epoch and partition-leader information.
-- [ ] Grafana shows accepted/screened/SQL-persisted rates, stage/end-to-end latency, both backlogs, audit progress, workers/projectors, server/database roles, and timeline.
-- [ ] CloudNativePG and projector pool/batch/commit metrics reach Prometheus.
-- [ ] Raw decision-record counts and audit-derived unique counts are distinguished.
-- [ ] Metric/log freshness, observer lag, and missing sources remain visible.
-- [ ] Alloy/Loki collect system, service, application, scaling, election, and experiment events from all four VMs.
-- [ ] Persistent buffers and logging-gap indicators are exercised.
-- [ ] Performance is measured with monitoring and logging enabled.
+Evidence: the start command, crash steps, and checker results.
 
-Evidence: exported dashboard, source checks, small-run metrics/logs, and audit results.
+## Phase 2: fast
 
-## Four-VM cloud readiness
+- [ ] Prometheus and Grafana show sent, confirmed, screened, and saved rates, plus both backlogs.
+- [ ] Each tuning change is logged with before and after numbers.
+- [ ] The Go load generator exceeds 100k per second on its own and records confirmed IDs.
+- [ ] Kubernetes and KEDA scaling work on a small local cluster.
+- [ ] Setup, export, shutdown, and cost-limit scripts work.
+- [ ] The project owner approved the cost of the cloud session.
+- [ ] Each app vCPU handles about 10k requests per second, API and screening together.
+- [ ] PostgreSQL saves about 43k per second with the unique index and a synchronous standby.
+- [ ] The number of servers needed for 100k is written down with its measurements.
+- [ ] Nothing was left running after the session.
 
-- [ ] All setup is prepared locally before any rental.
-- [ ] Exactly three fixed server VMs and one generator/observer VM share the private network.
-- [ ] Kafka broker/controllers, K3s servers, and PostgreSQL instances are distributed across all three server VMs.
-- [ ] CloudNativePG synchronous durability, safe promotion/fencing, and persistent volumes are verified.
-- [ ] Input, decision, and internal topic replication/durability settings are verified.
-- [ ] Persistent storage, clocks, API endpoint failover, and observer capacity pass smoke checks.
-- [ ] cloud-init and shell scripts support setup, deployment, export, and complete teardown.
-- [ ] Creation times, hardware, costs, and a teardown deadline within 24 hours are recorded.
+Evidence: the tuning log, raw results, server sizes, and actual cost.
 
-Evidence: inventory, configuration, and repeatable readiness output.
+## Phase 3: rehearsals
 
-## Autoscaling and failure recovery
+- [ ] The project owner approved the cost of each session.
+- [ ] Kafka and PostgreSQL have one copy on each data server, with safe durability settings.
+- [ ] Central logs arrive from every server, including the load generator.
+- [ ] API copies scale on requests per second, and screening copies on Kafka backlog.
+- [ ] App servers grow from 1 and never go above 3.
+- [ ] The time for a new server to join is measured.
+- [ ] New app servers receive traffic.
+- [ ] Killing an app server loses nothing.
+- [ ] Killing a data server loses nothing, and DigitalOcean's handling of the powered-off node is understood.
+- [ ] The live screen works from the laptop throughout.
+- [ ] Shutdown removed servers, cluster, volumes, and load balancers.
 
-- [ ] Manual worker scale-up demonstrates useful capacity before automatic scaling is enabled.
-- [ ] All three infrastructure VMs remain online while screening starts at one replica.
-- [ ] Measured lag triggers KEDA to expand screening to two then three hosts.
-- [ ] Desired/ready worker counts, lag, readiness delay, and rebalances are visible.
-- [ ] Safe scale-down is demonstrated.
-- [ ] Worker/projector/broker/SQL-primary failures are rehearsed separately; check idempotency and replication after recovery.
-- [ ] With healthy replicas, discover/revalidate the current KRaft leader and power off its VM.
-- [ ] Record metadata election separately from input/output partition leader changes, PostgreSQL promotion, and K3s/etcd behavior.
-- [ ] Display transient client failures, retries, and continuing/delayed decisions honestly.
-- [ ] Restore the VM and verify catch-up before another fault.
-- [ ] The observer, logs, and recording dashboard remain available throughout the server fault.
+Evidence: recordings, checker results, timings, and cost.
 
-Evidence: a continuous time-aligned scenario, fault command/observations, and post-run audit.
+## Phase 3: final run
 
-## Sustained throughput and proof
+- [ ] The ramp from 1k to 100k is recorded, with app servers joining because of real load.
+- [ ] 100k newly accepted unique transactions per second held for ten minutes, with retries excluded.
+- [ ] Screening kept up during the hold.
+- [ ] At least 2 app servers were running for the kill at 20k.
+- [ ] A data server was killed at 20k, and traffic recovered.
+- [ ] Kafka election, partition leaders, and PostgreSQL failover are shown separately.
+- [ ] PostgreSQL caught up within 15 minutes of traffic stopping.
+- [ ] The checker passed: every confirmed ID saved once, with the right content and decision.
+- [ ] Quarantine was empty.
+- [ ] Results, server sizes, latency, errors, recovery time, and cost were exported.
+- [ ] Everything was deleted, and nothing is still billing.
 
-- [ ] Calibrate k6 and observer limits before blaming the servers.
-- [ ] Ramp from 1k toward 100k/sec and identify limiting resources.
-- [ ] Separate the 10-15 minute ramp/failure scenario from the ten-minute sustained-throughput test.
-- [ ] Attempt sustained 100k newly accepted unique transactions/sec with matching unique screened and SQL-persisted results and stable screening/projection backlog/age.
-- [ ] Label transport, payload, rule version, batching, resources, and retention.
-- [ ] Drain both processing and audit consumers before issuing final results.
-- [ ] Compare Kafka input/decision sets and SQL rows, hashes/outcomes, duplicate-safe reports, retries, physical duplicates, terminal failures, and ambiguous responses. Require K = D = P and H subset K; include S in the equality for an all-started-valid-transactions claim.
-- [ ] Raw HTTP attempts/202 responses, unique accepted IDs, and missed scheduled arrivals are separately reported; retries cannot inflate the target.
-- [ ] Report Pass, Fail, or Inconclusive; do not infer losslessness from matching counters.
-- [ ] State N-1 throughput and HA public ingress only if separately implemented and verified.
-- [ ] Export readable metrics, logs, manifests, audit findings, configuration, timeline, and cost off the VMs.
-- [ ] Destroy paid resources within 24 hours.
+If a target is missed, record the measured result and its cause. Report the check as Pass, Fail, or Inconclusive.
 
-Evidence: reproducible reports and retained artifacts. If 100k is missed, publish actual capacity and the measured bottleneck.
+## After the run
 
-## Future extensions
+- [ ] Write up the results and the tuning story.
+- [ ] Make the YouTube video.
 
-Future extensions: stateful account rules, a redundant public ingress endpoint, genuine VM provisioning autoscaling, and a separately verified 100k/sec-under-failure claim.
+## Possible later work
+
+Account-based rules that need history, a public entry point, and 100k per second during a failure.
