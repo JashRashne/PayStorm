@@ -39,13 +39,12 @@ The final run is screen-recorded for a YouTube video that explains the project.
 
 | Technology | Role | First used |
 |---|---|---|
-| Go | API, screening workers, database writer, checker, and 100k load generator | Phase 1 |
+| Go | API, screening workers, database writer, checker, and the load generator for every load test (built in phase 2) | Phase 1 |
 | Apache Kafka (KRaft mode) | Replicated transactions, decisions, and quarantine topics | Phase 1 |
 | PostgreSQL | Unique saved decisions, lookup, and reports | Phase 1 |
 | Docker and Docker Compose | Packaging and local development | Phase 1 |
 | GitHub Actions | Formatting, static checks, and tests | Phase 1 |
 | Prometheus and Grafana | Metrics and the live screen | Phase 2 |
-| k6 | Small and medium load tests | Phase 2 |
 | kind or k3d | Small local Kubernetes cluster for practice | Phase 2 |
 | KEDA | Scales API and screening copies | Phase 2 locally, phase 3 in the cloud |
 | DigitalOcean Droplets and Volumes | Rented servers and data disks | Phase 2 cloud session |
@@ -82,7 +81,7 @@ Using cheaper shared servers for the first rehearsal and keeping both rehearsals
 
 - [x] Agree the plan and update these documents.
 - [x] Check account limits: 10 servers (8 needed), 2 TB of volumes (600 GB needed), and load balancers all fit.
-- [ ] Check that the 4 and 8 vCPU CPU-Optimized sizes can be selected. Do this before the phase 2 cloud session.
+- [ ] Check that the 4 and 8 vCPU CPU-Optimized sizes can be selected. On 2026-12-25 the 4 vCPU size could be selected in Bangalore (BLR1), for Droplets and for Kubernetes nodes, but 8 vCPU (load generator only) is locked. Access was requested the same day, and the reply is pending. Resolve this before the phase 2 cloud session; it does not block the laptop work.
 - [x] The project owner gives a separate go-ahead to start building (2026-12-24).
 
 ## Phase 1: Make it correct (MacBook, $0)
@@ -114,7 +113,7 @@ Done when:
 
 Goal: know, with measurements, how many small servers 100k needs.
 
-1. Add Prometheus, Grafana, and k6. Build the small Go load generator, which records every confirmed ID.
+1. Add Prometheus and Grafana. Build the small Go load generator, the only load tool, for tests of every size. It supports steady rates and stepped ramps, reports latency percentiles, and records every confirmed ID. Compare its counts and latency with the API's own metrics, so that a mistake in the generator shows up.
 2. Measure, fix the slowest part, repeat, and log every gain with before and after numbers.
 3. Tune PostgreSQL bulk loading as a main job of this phase.
 4. Practise Kubernetes and KEDA on a small local cluster, with fixtures small enough for the laptop.
@@ -137,7 +136,7 @@ Done when: the number of small servers needed for 100k is known, with measuremen
 Goal: the recorded run, on Kubernetes, with proof.
 
 1. Set up managed Kubernetes with three server groups: data (fixed at 3), app (1 to 3), and monitoring (1). Create the load generator separately in the same private network.
-2. Run Kafka with Strimzi and PostgreSQL with CloudNativePG, with a copy on each data server and a 200 GB volume on each.
+2. Run Kafka with Strimzi and PostgreSQL with CloudNativePG, with a copy on each data server. Give each data server two 100 GB volumes: one for Kafka and one for PostgreSQL.
 3. Set up KEDA, the app server autoscaler with its limit of 3, central logs, and the Grafana live screen.
 4. **First rehearsal, on cheaper servers:** scaling, new servers receiving traffic, and killing an app server.
 5. **Second rehearsal:** the full run, including killing a data server. Check how DigitalOcean treats a powered-off node.

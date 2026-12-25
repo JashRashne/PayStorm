@@ -48,7 +48,7 @@ The expected total is about $22, with a hard stop at $35. Nothing that costs mon
 
 | Server | Count | Size |
 |---|---|---|
-| Data (Kafka and PostgreSQL) | 3 | 4 vCPU / 8 GB, plus a 200 GB volume each |
+| Data (Kafka and PostgreSQL) | 3 | 4 vCPU / 8 GB, plus two 100 GB volumes each |
 | App (API and screening) | 1, growing to at most 3 | 4 vCPU / 8 GB |
 | Load generator | 1 | 8 vCPU / 16 GB |
 | Monitoring | 1 | Small |
@@ -57,7 +57,7 @@ PayStorm itself uses at most 24 vCPU. The load generator and monitoring server a
 
 ## Technologies
 
-Go, Kafka, PostgreSQL, Docker Compose, Kubernetes (DigitalOcean managed), KEDA, Strimzi, CloudNativePG, k6, Prometheus, Grafana, Loki, Alloy, and GitHub Actions. The [plan](docs/project-plan.md) says what each is for and when it is introduced.
+Go, Kafka, PostgreSQL, Docker Compose, Kubernetes (DigitalOcean managed), KEDA, Strimzi, CloudNativePG, Prometheus, Grafana, Loki, Alloy, and GitHub Actions. The [plan](docs/project-plan.md) says what each is for and when it is introduced.
 
 ## Documents
 

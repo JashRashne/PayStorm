@@ -27,9 +27,9 @@ flowchart LR
 
 | Group | At the start | At 100k | Size | Runs |
 |---|---|---|---|---|
-| Data | 3 | 3 | 4 vCPU / 8 GB, plus a 200 GB volume each | Kafka broker and controller, one PostgreSQL instance |
+| Data | 3 | 3 | 4 vCPU / 8 GB, plus two 100 GB volumes each | Kafka broker and controller, one PostgreSQL instance |
 | App | 1 | Up to 3 | 4 vCPU / 8 GB | API and screening copies |
-| Load generator | 1 | 1 | 8 vCPU / 16 GB | Go load generator or k6; the checker after traffic stops |
+| Load generator | 1 | 1 | 8 vCPU / 16 GB | Go load generator; the checker after traffic stops |
 | Monitoring | 1 | 1 | Small | Prometheus, Grafana, Loki |
 | **Total** | **6** | **Up to 8** | | |
 
@@ -38,7 +38,7 @@ flowchart LR
 - The three data servers stay on throughout. With only one copy of the data, killing its server could lose everything. The video should say that app servers scale beside a fixed data layer.
 - The database writer runs on the app or data servers, whichever phase 2 shows is less contended.
 - Kubernetes and system services reserve part of each server. DigitalOcean lists about 6 GB usable by applications on an 8 GB node, so Kafka and PostgreSQL need explicit memory limits.
-- Whether the CPU-Optimized sizes can be selected on this account is still to be checked before phase 2 rentals.
+- On 2026-12-25 this account could select the 4 vCPU CPU-Optimized size in Bangalore (BLR1), for Droplets and for Kubernetes nodes, at $0.125 an hour. The 8 vCPU size, used only by the load generator, is locked, and access has been requested. DigitalOcean lists a limit of about 100 GB per volume for this account tier (Tier 2), which is why each data server has two. Use BLR1 for everything, and check availability again before renting, because it can change.
 
 DigitalOcean manages the Kubernetes control plane, so its internal elections are not visible or part of the demo.
 
@@ -133,7 +133,7 @@ All figures here are estimates.
 | Whole run | About 125 million transactions: ramp with 2-minute steps, 60 million in the ten-minute hold, and ten minutes at 20k |
 | Kafka data per data server | About 57 GB, since each holds a copy of everything |
 | PostgreSQL per data server | About 35 GB of rows and index, plus a capped 15 GB or so of write-ahead log |
-| Disk per data server | About 110 GB, so 200 GB volumes leave room; the 50 GB built-in disk does not |
+| Disk per data server | About 57 GB for Kafka and 50 GB for PostgreSQL. Each gets its own 100 GB volume, which leaves room; the 50 GB built-in disk does not |
 | CPU at 100k | About 240 microseconds per transaction across all 24 vCPU |
 | App capacity needed | Just over 8k requests/sec per app vCPU with 3 app servers, before system overhead |
 
@@ -142,7 +142,7 @@ If steps last longer than two minutes, recalculate the totals before the run.
 ## Monitoring, logs, and proof
 
 - Grafana is the live screen, with an event feed. There is no custom frontend.
-- Monitoring runs on its own small server, so it survives the kill and does not slow the load generator. the project owner views and records it from the laptop.
+- Monitoring runs on its own small server, so it survives the kill and does not slow the load generator. The project owner views and records it from the laptop.
 - Transaction IDs stay out of Prometheus and Loki labels.
 - The checker compares IDs, content, and decisions across the load generator, Kafka, and PostgreSQL. Matching totals on a dashboard are not proof.
 
@@ -155,4 +155,3 @@ See [live benchmark](live-benchmark.md) and [logging](logging.md).
 - [KEDA Kafka scaling](https://keda.sh/docs/latest/scalers/apache-kafka/)
 - [DOKS autoscaling](https://docs.digitalocean.com/products/kubernetes/how-to/autoscale/), [limits](https://docs.digitalocean.com/products/kubernetes/details/limits), and [node remediation](https://docs.digitalocean.com/products/kubernetes/how-to/configure-automatic-node-remediation/)
 - [Droplet sizes and prices](https://www.digitalocean.com/pricing/droplets) and [volume limits](https://docs.digitalocean.com/products/volumes/details/limits)
-- [k6 large tests](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/)

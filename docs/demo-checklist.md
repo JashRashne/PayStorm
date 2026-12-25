@@ -6,7 +6,7 @@ Phase 1 is complete. Mark an item complete only after recording its evidence. Th
 
 - [x] Plan agreed and documents updated.
 - [x] Account limits checked: 10 servers, 2 TB of volumes, and load balancers fit the plan.
-- [ ] CPU-Optimized 4 and 8 vCPU sizes can be selected (needed by the phase 2 cloud session).
+- [ ] CPU-Optimized 4 and 8 vCPU sizes can be selected (needed by the phase 2 cloud session). Checked on 2026-12-25: 4 vCPU / 8 GB Regular can be selected in Bangalore (BLR1), for Droplets and for Kubernetes nodes; 8 vCPU is locked, and access has been requested.
 - [x] The project owner has given the go-ahead to build (2026-12-24).
 
 ## Phase 1: correct

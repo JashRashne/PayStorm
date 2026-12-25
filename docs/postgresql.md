@@ -62,7 +62,7 @@ Keep database code behind one small interface. If tuned PostgreSQL stays well be
 
 ## Copies and failover
 
-- CloudNativePG runs one primary and two standbys, one on each data server, on the data volumes.
+- CloudNativePG runs one primary and two standbys, one on each data server, each on its own 100 GB volume, separate from Kafka.
 - A save counts only when at least one standby also has it. Do not relax this automatically.
 - Pin versions, and check how the chosen release promotes a standby safely. If it cannot do so safely, saves pause and Kafka holds the backlog.
 - PostgreSQL failover is separate from Kafka's Raft election. Label them separately on screen.

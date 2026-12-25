@@ -31,11 +31,11 @@ Before starting:
 
 Use real readiness, not fake events at fixed times. If a step is unstable, stop climbing and report the highest stable rate.
 
-## Load tools
+## Load generator
 
-- Use k6 for small and medium tests.
-- Use the Go load generator for 100k. It sends at a fixed rate regardless of slow replies, retries with the same ID, and records every confirmed ID compactly.
+- Use the Go load generator for every test, from small laptop runs to 100k, so results stay comparable. It sends at a fixed rate regardless of slow replies, retries with the same ID, and records every confirmed ID compactly.
 - It must keep finding new API copies and connecting to them, or new servers will sit idle.
+- Check its counts and latency against the API's own metrics in Prometheus.
 - Prove in phase 2 that it can exceed 100k on its own server. Report starts it missed; they are not successful requests.
 
 ## Live screen
