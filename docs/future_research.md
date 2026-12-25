@@ -98,7 +98,7 @@ Use ablations: progress signal removed, replay classification removed, and recov
 
 ## Server and budget limits
 
-The proposal adds no server or datastore. It would reuse the data and app servers, load generator, monitoring server, SQL projector, and existing telemetry. The current budget does not cover research sessions, so any rental would need separate approval.
+The proposal adds no server or datastore. It would reuse the data and app servers, load generators, monitoring server, SQL projector, and existing telemetry. The current budget does not cover research sessions, so any rental would need separate approval.
 
 A fully rehearsed pilot with selected conditions may fit one short rental. The final matrix must be timed after local rehearsal, including warm-up, repeated trials, replica catch-up, audits, export, and teardown. Do not promise a complete publication-quality evaluation within that session.
 

@@ -77,8 +77,8 @@ Keep database code behind one small interface. If tuned PostgreSQL stays well be
 
 ## Final proof
 
-- S: unique transactions the generator started.
-- H: unique IDs it saw confirmed with a 202.
+- S: unique transactions the two load generators started, from both records.
+- H: unique IDs they saw confirmed with a 202.
 - K: unique IDs in Kafka transactions.
 - D: unique IDs in Kafka decisions.
 - P: unique IDs in PostgreSQL.

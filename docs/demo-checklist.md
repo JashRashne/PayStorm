@@ -6,7 +6,7 @@ Phase 1 is complete, and phase 2 is in progress. Mark an item complete only afte
 
 - [x] Plan agreed and documents updated.
 - [x] Account limits checked: 10 servers, 2 TB of volumes, and load balancers fit the plan.
-- [ ] CPU-Optimized 4 and 8 vCPU sizes can be selected (needed by the phase 2 cloud session). Checked on 2026-12-25: 4 vCPU / 8 GB Regular can be selected in Bangalore (BLR1), for Droplets and for Kubernetes nodes; 8 vCPU is locked, and access has been requested.
+- [x] Every server size in the plan can be selected. Checked on 2026-12-25: 4 vCPU / 8 GB Regular can be selected in Bangalore (BLR1), for Droplets and for Kubernetes nodes. DigitalOcean refused 8 vCPU, so the plan uses two 4 vCPU load generators instead.
 - [x] The project owner has given the go-ahead to build (2026-12-24).
 
 ## Phase 1: correct
@@ -34,7 +34,10 @@ Evidence: the start command, crash steps, and checker results.
 - [x] The load generator sends at a fixed rate, reports what it missed, and agrees with the API's own count. ([test](../internal/loadgen/loadgen_test.go), [baseline runs](tuning-log.md#baseline-2026-12-25))
 - [x] A baseline is recorded before any tuning. ([tuning log](tuning-log.md#baseline-2026-12-25))
 - [ ] Each tuning change is logged with before and after numbers.
-- [ ] The Go load generator exceeds 100k per second on its own and records confirmed IDs.
+- [ ] Two load generators start together, each with its own record of the same run.
+- [ ] The checker combines both records and fits on an 8 GB server.
+- [ ] The load generator uses about 50 microseconds of CPU per payment or less.
+- [ ] The two load generators exceed 100k per second together and record confirmed IDs.
 - [ ] Kubernetes and KEDA scaling work on a small local cluster.
 - [ ] Setup, export, shutdown, and cost-limit scripts work.
 - [ ] The project owner approved the cost of the cloud session.
@@ -49,7 +52,7 @@ Evidence: the tuning log, raw results, server sizes, and actual cost.
 
 - [ ] The project owner approved the cost of each session.
 - [ ] Kafka and PostgreSQL have one copy on each data server, with safe durability settings.
-- [ ] Central logs arrive from every server, including the load generator.
+- [ ] Central logs arrive from every server, including both load generators.
 - [ ] API copies scale on requests per second, and screening copies on Kafka backlog.
 - [ ] App servers grow from 1 and never go above 3.
 - [ ] The time for a new server to join is measured.

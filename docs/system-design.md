@@ -6,7 +6,7 @@ Status: the API, screening worker, and database writer run locally ([first slice
 
 ```mermaid
 flowchart LR
-    G["Load generator"] --> A["Go API copies (app servers)"]
+    G["Two load generators"] --> A["Go API copies (app servers)"]
     A --> I["Kafka: transactions"]
     I --> W["Screening workers (app servers)"]
     W --> D["Kafka: decisions"]
@@ -29,16 +29,17 @@ flowchart LR
 |---|---|---|---|---|
 | Data | 3 | 3 | 4 vCPU / 8 GB, plus two 100 GB volumes each | Kafka broker and controller, one PostgreSQL instance |
 | App | 1 | Up to 3 | 4 vCPU / 8 GB | API and screening copies |
-| Load generator | 1 | 1 | 8 vCPU / 16 GB | Go load generator; the checker after traffic stops |
+| Load generators | 2 | 2 | 4 vCPU / 8 GB | Go load generator, about 50k per second each; one of them runs the checker after traffic stops |
 | Monitoring | 1 | 1 | Small | Prometheus, Grafana, Loki |
-| **Total** | **6** | **Up to 8** | | |
+| **Total** | **7** | **Up to 9** | | |
 
-- PayStorm itself uses the data and app servers: at most 24 vCPU and 48 GB. The load generator and monitoring server only test and watch it, so report them separately.
-- Data, app, and monitoring servers are separate DOKS node pools. Labels and taints keep each kind of work on its own servers. The load generator is a separate Droplet in the same private network.
+- The account allows 10 servers, so the peak leaves room for one more.
+- PayStorm itself uses the data and app servers: at most 24 vCPU and 48 GB. The load generators and monitoring server only test and watch it, so report them separately.
+- Data, app, and monitoring servers are separate DOKS node pools. Labels and taints keep each kind of work on its own servers. The load generators are separate Droplets in the same private network.
 - The three data servers stay on throughout. With only one copy of the data, killing its server could lose everything. The video should say that app servers scale beside a fixed data layer.
 - The database writer runs on the app or data servers, whichever phase 2 shows is less contended.
 - Kubernetes and system services reserve part of each server. DigitalOcean lists about 6 GB usable by applications on an 8 GB node, so Kafka and PostgreSQL need explicit memory limits.
-- On 2026-12-25 this account could select the 4 vCPU CPU-Optimized size in Bangalore (BLR1), for Droplets and for Kubernetes nodes, at $0.125 an hour. The 8 vCPU size, used only by the load generator, is locked, and access has been requested. DigitalOcean lists a limit of about 100 GB per volume for this account tier (Tier 2), which is why each data server has two. Use BLR1 for everything, and check availability again before renting, because it can change.
+- On 2026-12-25 this account could select the 4 vCPU CPU-Optimized size in Bangalore (BLR1), for Droplets and for Kubernetes nodes, at $0.125 an hour. DigitalOcean refused access to the 8 vCPU size, so two 4 vCPU load generators do the work planned for one of 8 vCPU, at the same hourly price. DigitalOcean lists a limit of about 100 GB per volume for this account tier (Tier 2), which is why each data server has two. Use BLR1 for everything, and check availability again before renting, because it can change.
 
 DigitalOcean manages the Kubernetes control plane, so its internal elections are not visible or part of the demo.
 
@@ -100,7 +101,7 @@ KEDA adds copies; the DOKS node autoscaler adds an app server when copies no lon
 - **App servers** go from 1 to 3. Set the maximum on both the node pool and the KEDA copy limits.
 - Set CPU and memory requests so the copies fill servers as planned, and scale before servers are saturated.
 - Allow about 2 to 5 minutes for a new server to be ready (estimate; measure in the first rehearsal). Hold each traffic step until it is.
-- The load generator must keep discovering API copies and open new connections to them. Existing connections stay on the old servers, so new servers would otherwise sit idle.
+- The load generators must keep discovering API copies and open new connections to them. Existing connections stay on the old servers, so new servers would otherwise sit idle.
 - Before dropping from 100k, raise the minimum to 2 app servers for the server kill. Drain connections and work safely when scaling down.
 
 The scaling must come from real load. Scripted copies at fixed times are not autoscaling.
@@ -144,9 +145,9 @@ If steps last longer than two minutes, recalculate the totals before the run.
 - Every Go program answers `/metrics` on its internal port, 8081. Prometheus reads it every 2 seconds.
 - A separate small program, [backlog](../cmd/backlog/main.go), reports how many messages the screener and writer still have to handle. A stopped worker could not report its own backlog.
 - Grafana is the live screen, with an event feed. There is no custom frontend. The [dashboard](../monitoring/grafana/dashboards/paystorm.json) is a file in this repository; the event feed and server cards come in phase 3.
-- Monitoring runs on its own small server, so it survives the kill and does not slow the load generator. The project owner views and records it from the laptop.
+- Monitoring runs on its own small server, so it survives the kill and does not slow the load generators. The project owner views and records it from the laptop.
 - Transaction IDs stay out of Prometheus and Loki labels.
-- The checker compares IDs, content, and decisions across the load generator, Kafka, and PostgreSQL. Matching totals on a dashboard are not proof.
+- The checker compares IDs, content, and decisions across both load generators' records, Kafka, and PostgreSQL. Matching totals on a dashboard are not proof.
 
 See [live benchmark](live-benchmark.md) and [logging](logging.md).
 

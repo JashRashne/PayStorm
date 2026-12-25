@@ -29,7 +29,7 @@ Watch it live at [localhost:3000](http://localhost:3000).
 ## How it works
 
 ```text
-load generator -> Go API -> Kafka transactions -> screening workers -> Kafka decisions
+load generators -> Go API -> Kafka transactions -> screening workers -> Kafka decisions
                                                                              |
                                                                              v
                                                               database writer -> PostgreSQL
@@ -42,10 +42,10 @@ A 202 reply means Kafka has stored the transaction on more than one server. Scre
 | Phase | Goal | Where | Cost (estimate) |
 |---|---|---|---|
 | 1. Make it correct | Crash any part and lose nothing | MacBook | $0 |
-| 2. Make it fast | Know how many small servers 100k needs | MacBook, then a short rental | About $2 |
+| 2. Make it fast | Know how many small servers 100k needs | MacBook, then a short rental | About $2.50 |
 | 3. Make it scale and survive | The recorded 1k to 100k run, with a server kill | Managed Kubernetes | About $14 to $20 |
 
-The expected total is about $22, with a hard stop at $35. Nothing that costs money is created without a yes each time.
+The expected total is about $23, with a hard stop at $35. Nothing that costs money is created without a yes each time.
 
 ## Servers in the final run
 
@@ -53,10 +53,10 @@ The expected total is about $22, with a hard stop at $35. Nothing that costs mon
 |---|---|---|
 | Data (Kafka and PostgreSQL) | 3 | 4 vCPU / 8 GB, plus two 100 GB volumes each |
 | App (API and screening) | 1, growing to at most 3 | 4 vCPU / 8 GB |
-| Load generator | 1 | 8 vCPU / 16 GB |
+| Load generators | 2 | 4 vCPU / 8 GB |
 | Monitoring | 1 | Small |
 
-PayStorm itself uses at most 24 vCPU. The load generator and monitoring server are reported separately.
+PayStorm itself uses at most 24 vCPU. The load generators and monitoring server are reported separately. That makes 7 servers at the start and up to 9 at the peak.
 
 ## Technologies
 

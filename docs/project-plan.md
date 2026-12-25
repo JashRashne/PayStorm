@@ -28,12 +28,13 @@ The final run is screen-recorded for a YouTube video that explains the project.
 | Lookup before saving | A confirmed payment that is not saved yet shows as "accepted, processing" |
 | Zero loss | Every confirmed ID is in PostgreSQL exactly once with the right decision, and quarantine is empty |
 | Servers | 3 data servers and 1 to 3 app servers, each 4 vCPU / 8 GB; 24 vCPU at most, fewer if phase 2 shows it is possible |
-| Test servers | 1 load generator (8 vCPU / 16 GB) and 1 small monitoring server, reported separately |
+| Test servers | 2 load generators (4 vCPU / 8 GB each, about 50k/sec each) and 1 small monitoring server, reported separately |
+| Total servers | 7 at the start and up to 9 at the peak; the account limit is 10 |
 | Kubernetes | DigitalOcean managed Kubernetes (DOKS) |
 | Autoscaling | KEDA adds app copies; the DOKS node autoscaler adds app servers, never above 3 |
 | Server kill | One data server, at 20k/sec, with at least 2 app servers running |
 | Database choice | PostgreSQL with bulk loading behind a small storage interface; test ScyllaDB only if tuned PostgreSQL stays well below the required rate |
-| Budget | About $22 expected (estimate), less if possible, and $35 as the hard stop |
+| Budget | About $23 expected (estimate), less if possible, and $35 as the hard stop |
 
 ## Agreed technologies
 
@@ -72,16 +73,16 @@ Cost estimate:
 | Session | Servers | Estimate |
 |---|---|---|
 | Phase 1 and local phase 2 | MacBook | $0 |
-| Phase 2 cloud measurement, about 4 hours | Up to 4 | About $2 |
-| Phase 3: two rehearsals and the final run | 6 to 8 | About $14 to $20 |
+| Phase 2 cloud measurement, about 4 hours | Up to 5: 2 data, 1 app, 2 load generators | About $2.50 |
+| Phase 3: two rehearsals and the final run | 7 to 9 | About $14 to $20 |
 
-Using cheaper shared servers for the first rehearsal and keeping both rehearsals to 4 hours could bring the total to about $16 (estimate).
+Using cheaper shared servers for the first rehearsal and keeping both rehearsals to 4 hours could bring the total to about $17 (estimate). Two 4 vCPU load generators cost the same per hour as the one 8 vCPU server planned before.
 
 ## Step 0: Settle the plan ($0)
 
 - [x] Agree the plan and update these documents.
-- [x] Check account limits: 10 servers (8 needed), 2 TB of volumes (600 GB needed), and load balancers all fit.
-- [ ] Check that the 4 and 8 vCPU CPU-Optimized sizes can be selected. On 2026-12-25 the 4 vCPU size could be selected in Bangalore (BLR1), for Droplets and for Kubernetes nodes, but 8 vCPU (load generator only) is locked. Access was requested the same day, and the reply is pending. Resolve this before the phase 2 cloud session; it does not block the laptop work.
+- [x] Check account limits: 10 servers (9 needed), 2 TB of volumes (600 GB needed), and load balancers all fit.
+- [x] Check that the server sizes can be selected. On 2026-12-25 the 4 vCPU CPU-Optimized size could be selected in Bangalore (BLR1), for Droplets and for Kubernetes nodes. DigitalOcean refused access to 8 vCPU, and the project owner will not prepay for it, so two 4 vCPU load generators replace the single 8 vCPU one. Nothing needs more than 4 vCPU now.
 - [x] The project owner gives a separate go-ahead to start building (2026-12-24).
 
 ## Phase 1: Make it correct (MacBook, $0)
@@ -109,22 +110,27 @@ Done when:
 - Crashing any one component midway loses nothing and saves nothing twice.
 - One documented command starts everything, and the checker explains its result.
 
-## Phase 2: Make it fast (MacBook, then about $2)
+## Phase 2: Make it fast (MacBook, then about $2.50)
 
 Goal: know, with measurements, how many small servers 100k needs.
 
 1. **Done on 2026-12-25.** Add Prometheus and Grafana. Build the small Go load generator, the only load tool, for tests of every size. It supports steady rates and stepped ramps, reports latency percentiles, and records every confirmed ID. Compare its counts and latency with the API's own metrics, so that a mistake in the generator shows up.
-2. Measure, fix the slowest part, repeat, and log every gain with before and after numbers in the [tuning log](tuning-log.md). **Next.** The baseline says to start with saving, which step 3 covers.
-3. Tune PostgreSQL bulk loading as a main job of this phase.
-4. Practise Kubernetes and KEDA on a small local cluster, with fixtures small enough for the laptop.
-5. Write and test the setup, export, shutdown, and cost-limit scripts. Before the cloud session, also make the checker handle large runs without holding every payment in memory, and make the load generator find new API copies.
-6. With the project owner's yes, rent up to 4 small servers for about 4 hours. Measure one app server, the PostgreSQL save rate with a synchronous standby, Kafka, and the load generator on its own.
+2. Measure, fix the slowest part, repeat, and log every gain with before and after numbers in the [tuning log](tuning-log.md). The baseline says to start with saving, which step 4 covers.
+3. Prepare for two load generators, before the cloud session:
+   - Both start together, and each keeps its own record of the same run.
+   - The checker combines both records. It must handle the full run on an 8 GB server, so it cannot hold every payment in memory.
+   - Cut the generator's CPU cost to about 50 microseconds per payment or less. At the measured 72, 50k per second needs 3.6 of its 4 vCPU.
+   - Make the generators find new API copies.
+4. Tune PostgreSQL bulk loading as a main job of this phase. First test whether the single writer loop is waiting for PostgreSQL. Then change one thing at a time.
+5. Practise Kubernetes and KEDA on a small local cluster, with fixtures small enough for the laptop.
+6. Write and test the setup, export, shutdown, and cost-limit scripts.
+7. With the project owner's yes, rent up to 5 small servers (2 data, 1 app, and 2 load generators) for about 4 hours. Measure one app server, the PostgreSQL save rate with a synchronous standby, Kafka, and the load generators on their own. There is no monitoring server in this session, so Prometheus shares one of the five.
 
 Go on to phase 3 only if:
 
 - Each app vCPU handles about 10k requests per second, API and screening together. The minimum for 3 app servers is just over 8k (100k / 12 vCPU), before any system overhead.
 - PostgreSQL saves about 43k transactions per second on the planned data server.
-- The load generator exceeds 100k on its own and records confirmed IDs correctly.
+- The two load generators exceed 100k together, about 50k each, and record confirmed IDs correctly.
 - Setup and shutdown scripts work, and nothing is left running afterwards.
 
 These thresholds are estimates. If one is missed, tune again before renting more. If tuned PostgreSQL stays well below 43k, test ScyllaDB next. If 24 vCPU is not enough, report the measured limit and decide with the project owner; do not add bigger servers silently.
@@ -135,7 +141,7 @@ Done when: the number of small servers needed for 100k is known, with measuremen
 
 Goal: the recorded run, on Kubernetes, with proof.
 
-1. Set up managed Kubernetes with three server groups: data (fixed at 3), app (1 to 3), and monitoring (1). Create the load generator separately in the same private network.
+1. Set up managed Kubernetes with three server groups: data (fixed at 3), app (1 to 3), and monitoring (1). Create the two load generators separately in the same private network.
 2. Run Kafka with Strimzi and PostgreSQL with CloudNativePG, with a copy on each data server. Give each data server two 100 GB volumes: one for Kafka and one for PostgreSQL.
 3. Set up KEDA, the app server autoscaler with its limit of 3, central logs, and the Grafana live screen.
 4. **First rehearsal, on cheaper servers:** scaling, new servers receiving traffic, and killing an app server.

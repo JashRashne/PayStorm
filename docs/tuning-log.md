@@ -58,4 +58,4 @@ What this says:
 2. **The API costs the most CPU per payment**, three times the screener.
 3. **API and screening use about 97 microseconds together**, or about 10,000 payments per second for each CPU. The plan needs 8,000 to 10,000 per rented vCPU. An M1 core is not a rented vCPU, so this is encouraging and nothing more.
 4. **p99 jumps from about 12 to over 100 ms at 8,000 and above**, while p50 hardly moves. Something pauses now and then. The cause is not known yet.
-5. **The generator uses as much CPU as the API.** On this evidence, 100,000 per second would need about 7 of its 8 planned vCPU, which is too tight.
+5. **The generator uses as much CPU as the API.** On this evidence, 50,000 per second would need about 3.6 of the 4 vCPU on each of the two planned load generators, which is too tight. The aim is about 50 microseconds or less.

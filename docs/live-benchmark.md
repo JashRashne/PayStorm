@@ -6,7 +6,7 @@ The final run is one continuous screen recording for the YouTube video. It shows
 
 ## Starting point
 
-6 servers: 3 data, 1 app, 1 load generator, and 1 monitoring. Up to 2 more app servers join, for 8 at the peak. See [system design](system-design.md) for sizes.
+7 servers: 3 data, 1 app, 2 load generators, and 1 monitoring. Up to 2 more app servers join, for 9 at the peak. See [system design](system-design.md) for sizes.
 
 Before starting:
 
@@ -31,13 +31,16 @@ Before starting:
 
 Use real readiness, not fake events at fixed times. If a step is unstable, stop climbing and report the highest stable rate.
 
-## Load generator
+## Load generators
+
+Two servers of 4 vCPU / 8 GB run the same program and share every step equally, so each sends about 50k per second at the peak. DigitalOcean refused the single 8 vCPU server that was planned first.
 
 - Use the Go load generator for every test, from small laptop runs to 100k, so results stay comparable. It sends at a fixed rate regardless of slow replies, retries with the same ID, and records every confirmed ID compactly.
 - Built so far: fixed rates in steps, retries, missed starts, latency percentiles, a 49-byte record for each payment, and the comparison with the API. The 100k proof and finding new API copies are not done.
-- It must keep finding new API copies and connecting to them, or new servers will sit idle.
+- Both must start together, and each keeps its own record of the same run. The checker combines the two (planned).
+- They must keep finding new API copies and connecting to them, or new servers will sit idle.
 - Check its counts and latency against the API's own metrics in Prometheus.
-- Prove in phase 2 that it can exceed 100k on its own server. Report starts it missed; they are not successful requests.
+- Prove in phase 2 that the two exceed 100k together, about 50k each. Report starts it missed; they are not successful requests.
 
 ## Live screen
 

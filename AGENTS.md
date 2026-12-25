@@ -17,7 +17,7 @@ The user asked that this folder stay aligned with the latest agreed project plan
 ## Money
 
 - Never create anything that costs money without the user's yes, each time. State the expected cost and hours first.
-- Do not silently add paid services, bigger servers, or extra servers. PayStorm uses 3 data servers and at most 3 app servers, plus 1 load generator and 1 monitoring server.
+- Do not silently add paid services, bigger servers, or extra servers. PayStorm uses 3 data servers and at most 3 app servers, plus 2 load generators (4 vCPU / 8 GB each) and 1 monitoring server. That is 9 servers at most, and the account allows 10.
 - Every cloud session needs a time limit, automatic shutdown, and a final check that no servers, clusters, volumes, or load balancers are left. The hard stop for the whole project is $35.
 
 ## Git

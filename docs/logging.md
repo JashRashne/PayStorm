@@ -20,7 +20,7 @@ Do not log every successful request. One 500-byte line per request at 100k per s
 - Kafka: controller elections, partition leader changes, and copies falling out of sync.
 - PostgreSQL: failover, replication, and connection problems.
 - Kubernetes and KEDA: scaling decisions, copies ready, servers joining or leaving, and restarts.
-- Load generator: traffic steps, missed starts, retries, and final failures.
+- Load generators: traffic steps, missed starts, retries, and final failures.
 - Run control: every command, the server kill, recovery, check results, and shutdown.
 - Alloy and Loki: dropped or rejected logs and missing sources.
 
@@ -34,7 +34,7 @@ app and system logs -> Alloy on each server -> local buffer on disk -> Loki on t
 
 The monitoring server is separate from the data and app servers, so most logs from a killed server remain visible. The last few unsent lines can still be lost, which is different from losing a transaction. Set and check the buffer, retention, and disk limits, and show any gap.
 
-The load generator sits outside the Kubernetes cluster, so it needs its own Alloy setup.
+The load generators sit outside the Kubernetes cluster, so each needs its own Alloy setup.
 
 ## Fields
 
