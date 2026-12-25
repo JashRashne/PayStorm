@@ -1,6 +1,6 @@
 # Logging and transaction proof
 
-Status: the Go services write structured JSON logs locally. Central logs are planned.
+Status: the Go services and the load generator write structured JSON logs locally. Central logs are planned.
 
 ## When each part arrives
 

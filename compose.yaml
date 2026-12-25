@@ -101,20 +101,67 @@ services:
     <<: *service
     command: ["/app/writer"]
 
+  # Tells Prometheus how far behind the screener and writer are.
+  backlog:
+    <<: *service
+    command: ["/app/backlog"]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:9090:9090"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    mem_limit: 256m
+
+  # The dashboard is part of the project, so Grafana itself keeps nothing.
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      # Anyone on this computer may look, and nobody may change anything.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/paystorm.json
+    volumes: ["./monitoring/grafana:/etc/grafana/provisioning:ro"]
+    mem_limit: 512m
+
   # Records of test runs are shared with the Mac in data/runs.
-  send:
+  loadgen:
     <<: *app
-    entrypoint: ["/app/send"]
+    entrypoint: ["/app/loadgen"]
     profiles: [tools]
     environment:
       <<: *app-env
       API_URL: http://api:8080
+      PROMETHEUS_URL: http://prometheus:9090
+      GOMEMLIMIT: 400MiB
+    mem_limit: 512m
     volumes: ["./data/runs:/data/runs"]
 
   checker:
     <<: *app
     entrypoint: ["/app/checker"]
     profiles: [tools]
+    # It holds every payment of the run in memory while it compares them.
+    environment:
+      <<: *app-env
+      GOMEMLIMIT: 900MiB
+    mem_limit: 1g
     volumes: ["./data/runs:/data/runs"]
 
   rebuild:
@@ -138,3 +185,4 @@ services:
 volumes:
   kafka-data:
   postgres-data:
+  prometheus-data:

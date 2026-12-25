@@ -12,7 +12,24 @@ import (
 	"github.com/JashRashne/PayStorm/internal/payment"
 	"github.com/JashRashne/PayStorm/internal/pipeline"
 	"github.com/JashRashne/PayStorm/internal/storage"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/twmb/franz-go/pkg/kgo"
+)
+
+var (
+	saved = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "paystorm_saved_total", Help: "New rows committed to PostgreSQL.",
+	})
+	repeated = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "paystorm_repeated_total", Help: "Decisions skipped because the payment was already saved.",
+	})
+	conflicts = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "paystorm_conflicts_total", Help: "IDs reused with different content.",
+	})
+	quarantined = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "paystorm_quarantined_total", Help: "Messages moved to quarantine by this program.",
+	})
 )
 
 // QuarantineRows turns quarantine messages into rows for lookup.
@@ -60,6 +77,10 @@ func Save(store storage.Store, log *slog.Logger, quarantine func(context.Context
 				return fmt.Errorf("quarantine: %w", err)
 			}
 		}
+		saved.Add(float64(res.Saved))
+		repeated.Add(float64(res.Repeated))
+		conflicts.Add(float64(res.Conflicts))
+		quarantined.Add(float64(len(bad)))
 		if res.Repeated > 0 {
 			log.Info("Skipped payments that were already saved", "event_type", "writer.repeated", "count", res.Repeated)
 		}

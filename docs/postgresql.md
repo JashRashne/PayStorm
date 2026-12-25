@@ -1,6 +1,6 @@
 # PostgreSQL saving, lookup, and recovery
 
-Status: the table and database writer below run locally ([first slice](first-payment.md)). Lookup, reports, backup, and rebuild work too. Standby copies, and speed are still planned.
+Status: the table and database writer below run locally ([first slice](first-payment.md)). Lookup, reports, backup, and rebuild work too. Standby copies and speed are still to come.
 
 ## Role
 
@@ -55,6 +55,8 @@ If the writer crashes between the last two steps, it repeats the batch safely. T
 ## If PostgreSQL is too slow
 
 Tuning it to about 43k saves per second (estimate) on a 4 vCPU / 8 GB data server is a main job in phase 2. Test with the unique index and a synchronous standby, alongside Kafka.
+
+Before tuning, one writer on the laptop saved about 17,000 to 19,000 per second, with the unique index but no standby ([tuning log](tuning-log.md)).
 
 In [one published test](https://www.tigerdata.com/learn/testing-postgres-ingest-insert-vs-batch-insert-vs-copy), batched inserts reached about 31k to 38k rows per second and `COPY` passed 230k. That used 8 CPUs and a table definition without indexes, so expect less here.
 

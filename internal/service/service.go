@@ -72,8 +72,12 @@ func EnvInt(key string, fallback int) (int, error) {
 
 func Brokers() []string { return strings.Split(Env("KAFKA_BROKERS", "localhost:9092"), ",") }
 
-// HealthAddr is where programs without an HTTP server answer health checks.
+// HealthAddr is where every program answers health checks and /metrics.
 func HealthAddr() string { return Env("HEALTH_ADDR", ":8081") }
+
+// LatencyBuckets are the histogram limits in seconds. The API and the load
+// generator share them, so that their percentiles can be compared.
+var LatencyBuckets = []float64{.001, .002, .003, .005, .0075, .01, .015, .02, .03, .05, .075, .1, .15, .25, .5, 1, 2, 5, 10}
 
 func DatabaseURL() string {
 	return Env("DATABASE_URL", "postgres://paystorm:paystorm@localhost:5433/paystorm")

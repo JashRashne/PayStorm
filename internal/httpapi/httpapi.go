@@ -13,8 +13,31 @@ import (
 	"github.com/JashRashne/PayStorm/internal/kafka"
 	"github.com/JashRashne/PayStorm/internal/payment"
 	"github.com/JashRashne/PayStorm/internal/screening"
+	"github.com/JashRashne/PayStorm/internal/service"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
+
+var (
+	// A histogram also counts, so this gives requests per second, errors by
+	// status code, and latency.
+	requestSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "paystorm_api_request_duration_seconds",
+		Help: "Time to answer POST /transactions, by status code.", Buckets: service.LatencyBuckets,
+	}, []string{"code"})
+	pending = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "paystorm_api_pending", Help: "Payments waiting for Kafka to confirm them.",
+	})
+)
+
+// Start at 0, not missing, so that the first payments are counted too.
+func init() { requestSeconds.WithLabelValues("202") }
+
+// statusClientLeft is never seen by anyone. It keeps abandoned requests out of
+// the 200s in the metrics.
+const statusClientLeft = 499
 
 // Publisher sends one record and later calls done exactly once, when the
 // record is stored or has failed.
@@ -74,7 +97,7 @@ func New(c Config) http.Handler {
 		reports: make(chan struct{}, maxReports),
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /transactions", s.accept)
+	mux.Handle("POST /transactions", promhttp.InstrumentHandlerDuration(requestSeconds, http.HandlerFunc(s.accept)))
 	mux.HandleFunc("GET /transactions/{id}", s.lookup)
 	mux.HandleFunc("GET /reports/decisions", s.decisionReport)
 	mux.HandleFunc("GET /reports/merchants", s.merchantReport)
@@ -110,6 +133,7 @@ func (s *server) accept(w http.ResponseWriter, r *http.Request) {
 
 	select {
 	case s.slots <- struct{}{}:
+		pending.Inc()
 	default:
 		w.Header().Set("Retry-After", "1")
 		s.fail(w, http.StatusServiceUnavailable, "overloaded", "too many payments are waiting; retry with the same transaction_id")
@@ -126,6 +150,7 @@ func (s *server) accept(w http.ResponseWriter, r *http.Request) {
 	s.pub.Publish(rec, func(rec *kgo.Record, err error) {
 		// Free the slot when Kafka is done, even if the client gave up earlier.
 		<-s.slots
+		pending.Dec()
 		stored <- result{rec, err}
 	})
 
@@ -151,6 +176,7 @@ func (s *server) accept(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		// The client left. Kafka may still store the payment, which is fine:
 		// nobody was told that it was accepted.
+		w.WriteHeader(statusClientLeft)
 	}
 }
 

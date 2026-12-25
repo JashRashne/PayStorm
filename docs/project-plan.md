@@ -1,6 +1,6 @@
 # PayStorm: three-phase plan
 
-Status: [phase 1](first-payment.md) is complete on the laptop. Phase 2 has not started. No capacity or scaling result, and no recovery from a lost server, has been verified yet.
+Status: [phase 1](first-payment.md) is complete on the laptop. Phase 2 has started: step 1 is built, and the [tuning log](tuning-log.md) has a laptop baseline. Nothing has been measured on rented servers, and no scaling or recovery from a lost server has been verified yet.
 
 This file is the requirements and progress roadmap. The [system design](system-design.md) and the [PostgreSQL](postgresql.md), [live benchmark](live-benchmark.md), [logging](logging.md), and [evidence](demo-checklist.md) documents hold the details. Sizes, times, and costs marked "estimate" stay estimates until they are measured.
 
@@ -55,7 +55,7 @@ The final run is screen-recorded for a YouTube video that explains the project.
 | Node Exporter and Kafka JMX Exporter | Server and Kafka metrics | Phase 3 |
 | Shell scripts and doctl | Setup, export, shutdown, and cost limits | Phase 2 |
 
-Pin compatible versions before using each one. Pinned so far: Go 1.26, Kafka 4.3.2, PostgreSQL 18.7, franz-go 1.22.5 (Kafka client), and pgx 5.13.0 (PostgreSQL client).
+Pin compatible versions before using each one. Pinned so far: Go 1.26, Kafka 4.3.2, PostgreSQL 18.7, franz-go 1.22.5 (Kafka client), pgx 5.13.0 (PostgreSQL client), client_golang 1.25.0 (Prometheus client), Prometheus 3.17.0, and Grafana 13.4.1.
 
 ## Spending rules
 
@@ -113,11 +113,11 @@ Done when:
 
 Goal: know, with measurements, how many small servers 100k needs.
 
-1. Add Prometheus and Grafana. Build the small Go load generator, the only load tool, for tests of every size. It supports steady rates and stepped ramps, reports latency percentiles, and records every confirmed ID. Compare its counts and latency with the API's own metrics, so that a mistake in the generator shows up.
-2. Measure, fix the slowest part, repeat, and log every gain with before and after numbers.
+1. **Done on 2026-12-25.** Add Prometheus and Grafana. Build the small Go load generator, the only load tool, for tests of every size. It supports steady rates and stepped ramps, reports latency percentiles, and records every confirmed ID. Compare its counts and latency with the API's own metrics, so that a mistake in the generator shows up.
+2. Measure, fix the slowest part, repeat, and log every gain with before and after numbers in the [tuning log](tuning-log.md). **Next.** The baseline says to start with saving, which step 3 covers.
 3. Tune PostgreSQL bulk loading as a main job of this phase.
 4. Practise Kubernetes and KEDA on a small local cluster, with fixtures small enough for the laptop.
-5. Write and test the setup, export, shutdown, and cost-limit scripts.
+5. Write and test the setup, export, shutdown, and cost-limit scripts. Before the cloud session, also make the checker handle large runs without holding every payment in memory, and make the load generator find new API copies.
 6. With the project owner's yes, rent up to 4 small servers for about 4 hours. Measure one app server, the PostgreSQL save rate with a synchronous standby, Kafka, and the load generator on its own.
 
 Go on to phase 3 only if:

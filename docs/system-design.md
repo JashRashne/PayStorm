@@ -1,6 +1,6 @@
 # PayStorm system design
 
-Status: the API, screening worker, and database writer run locally ([first slice](first-payment.md)). Everything else here is planned, and nothing is measured at load yet. Numbers marked "estimate" need checking in phase 2.
+Status: the API, screening worker, and database writer run locally ([first slice](first-payment.md)). Metrics, a dashboard, and the load generator run locally too, with a first [laptop baseline](tuning-log.md). Everything else here is planned. Numbers marked "estimate" need checking in phase 2.
 
 ## Architecture
 
@@ -141,7 +141,9 @@ If steps last longer than two minutes, recalculate the totals before the run.
 
 ## Monitoring, logs, and proof
 
-- Grafana is the live screen, with an event feed. There is no custom frontend.
+- Every Go program answers `/metrics` on its internal port, 8081. Prometheus reads it every 2 seconds.
+- A separate small program, [backlog](../cmd/backlog/main.go), reports how many messages the screener and writer still have to handle. A stopped worker could not report its own backlog.
+- Grafana is the live screen, with an event feed. There is no custom frontend. The [dashboard](../monitoring/grafana/dashboards/paystorm.json) is a file in this repository; the event feed and server cards come in phase 3.
 - Monitoring runs on its own small server, so it survives the kill and does not slow the load generator. The project owner views and records it from the laptop.
 - Transaction IDs stay out of Prometheus and Loki labels.
 - The checker compares IDs, content, and decisions across the load generator, Kafka, and PostgreSQL. Matching totals on a dashboard are not proof.

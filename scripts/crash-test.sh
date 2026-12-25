@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Crash every part of PayStorm while payments are flowing, then let the checker
-# decide whether anything was lost, repeated, or changed. Takes about 90 seconds.
+# decide whether anything was lost, repeated, or changed. Takes about 75 seconds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 run="crash-$(date +%s)"
-count=${COUNT:-9000}
-rate=${RATE:-150}
+steps=${STEPS:-150:60s}
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 start=$SECONDS
 say() { printf '%3ds  %s\n' $((SECONDS - start)) "$*"; }
@@ -46,8 +45,10 @@ crash_before_commit() {
 }
 
 mkdir -p data/runs
-say "send $count payments at $rate per second (run $run)"
-docker compose run --rm --no-deps -T send -run "$run" -count "$count" -rate "$rate" > "data/runs/$run.log" 2>&1 &
+say "send payments, $steps (run $run)"
+# No comparison with the API's counters: they restart from 0 with each crash.
+docker compose run --rm --no-deps -T --use-aliases -e PROMETHEUS_URL= loadgen \
+    -run "$run" -steps "$steps" -repeat-every 20 -drain 90s > "data/runs/$run.log" 2>&1 &
 sender=$!
 sleep 4
 need_traffic
@@ -63,7 +64,7 @@ crash api 0
 need_traffic
 say "every crash is done; waiting for the last payments"
 wait "$sender" || { echo "INCONCLUSIVE: the sender failed"; tail -3 "data/runs/$run.log"; exit 2; }
-command grep -o '"unique_payments.*' "data/runs/$run.log" | tr -d '{}"' | tr ',' ' '
+command grep -E '^(sent|attempts) ' "data/runs/$run.log"
 
 repeated=$(docker compose logs --no-log-prefix --since "$since" writer | command grep -c '"event_type":"writer.repeated"' || true)
 say "batches where the writer skipped payments it had already saved: $repeated"

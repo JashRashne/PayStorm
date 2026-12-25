@@ -20,7 +20,7 @@ func WaitUntilRead(ctx context.Context, brokers []string, groups ...string) erro
 	admin := kadm.NewClient(client)
 	for _, group := range groups {
 		for {
-			left, err := unread(ctx, admin, group)
+			left, err := Backlog(ctx, admin, group)
 			if err == nil && left == 0 {
 				break
 			}
@@ -37,7 +37,8 @@ func WaitUntilRead(ctx context.Context, brokers []string, groups ...string) erro
 	return nil
 }
 
-func unread(ctx context.Context, admin *kadm.Client, group string) (int64, error) {
+// Backlog counts the messages that a group has not finished yet.
+func Backlog(ctx context.Context, admin *kadm.Client, group string) (int64, error) {
 	topic := GroupTopic[group]
 	ends, err := admin.ListEndOffsets(ctx, topic)
 	if err != nil {

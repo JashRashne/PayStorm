@@ -9,7 +9,21 @@ import (
 	"os"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/twmb/franz-go/pkg/kgo"
+)
+
+var (
+	stepSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "paystorm_batch_step_duration_seconds",
+		Help:    "Time to store one batch (with retries), or to commit its position.",
+		Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30},
+	}, []string{"step"})
+	batchMessages = promauto.NewHistogram(prometheus.HistogramOpts{
+		Name: "paystorm_batch_messages", Help: "Messages in one batch.",
+		Buckets: []float64{1, 10, 50, 100, 250, 500, 1000, 2500, 5000},
+	})
 )
 
 // Source is where batches come from. *KafkaSource is the real one.
@@ -64,16 +78,21 @@ func runBatch(ctx context.Context, log *slog.Logger, src Source, handle Handle, 
 	// A stop request should not cut a batch in half, so ignore it here.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
 	defer cancel()
+	batchMessages.Observe(float64(len(batch)))
+	started := time.Now()
 	if err := withRetries(ctx, log, func() error { return handle(ctx, batch) }); err != nil {
 		return fmt.Errorf("store batch: %w", err)
 	}
+	stepSeconds.WithLabelValues("store").Observe(time.Since(started).Seconds())
 	if os.Getenv("CRASH_BEFORE_COMMIT") == "1" { // only the crash test sets this
 		log.Error("Crashing on purpose", "event_type", "pipeline.test_crash", "batch", len(batch))
 		os.Exit(3)
 	}
+	started = time.Now()
 	if err := src.Commit(ctx, batch); err != nil {
 		return fmt.Errorf("commit position: %w", err)
 	}
+	stepSeconds.WithLabelValues("commit").Observe(time.Since(started).Seconds())
 	return nil
 }
 

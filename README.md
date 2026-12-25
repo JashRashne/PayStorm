@@ -2,7 +2,7 @@
 
 A distributed payment-screening system in Go. It accepts synthetic transactions, stores them safely in Kafka, screens them, and saves every one to PostgreSQL.
 
-**Status: phase 1 is complete. On a laptop, every part was crashed during traffic, and all 9,000 confirmed payments were saved once with the right decision. No speed or scaling result, and no recovery from a lost server, has been verified.**
+**Status: phase 1 is complete. On a laptop, every part was crashed during traffic, and every confirmed payment was saved once with the right decision. Phase 2 has started: load can be generated, watched, and measured, and there is a first [laptop baseline](docs/tuning-log.md). No result on rented servers, no scaling, and no recovery from a lost server has been verified.**
 
 ## Try it
 
@@ -12,7 +12,10 @@ With Docker running:
 make up          # start everything
 make demo        # follow one payment
 make crash-test  # crash every part, then check every payment
+STEPS="1000:30s" make load   # send 1,000 a second, then check every payment
 ```
+
+Watch it live at [localhost:3000](http://localhost:3000).
 
 [How one payment travels](docs/first-payment.md) explains what happens and why.
 
@@ -67,5 +70,6 @@ Go, Kafka, PostgreSQL, Docker Compose, Kubernetes (DigitalOcean managed), KEDA, 
 - [PostgreSQL saving, lookup, and recovery](docs/postgresql.md)
 - [Final run and live screen](docs/live-benchmark.md)
 - [Logging](docs/logging.md)
+- [Tuning log](docs/tuning-log.md) (measurements)
 - [Progress and evidence checklist](docs/demo-checklist.md)
 - [Future research](docs/future_research.md) (parked)

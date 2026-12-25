@@ -42,6 +42,16 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 	defer db.Close()
 
+	// Not PostgreSQL: the API must keep accepting payments without it.
+	checks := health.Checks{
+		"kafka": func(ctx context.Context) error { return kafka.Ping(ctx, client) },
+	}
+	stopHealth, err := health.Serve(service.HealthAddr(), log, checks)
+	if err != nil {
+		return err
+	}
+	defer stopHealth()
+
 	srv := &http.Server{
 		Addr: service.Env("API_ADDR", ":8080"),
 		Handler: httpapi.New(httpapi.Config{
@@ -51,10 +61,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 			MaxPending: maxPending,
 			Timeout:    5 * time.Second,
 			Log:        log,
-			// Not PostgreSQL: the API must keep accepting payments without it.
-			Checks: health.Checks{
-				"kafka": func(ctx context.Context) error { return kafka.Ping(ctx, client) },
-			},
+			Checks:     checks,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

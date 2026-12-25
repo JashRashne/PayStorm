@@ -62,7 +62,7 @@ func collect(runID, dir string, wait time.Duration) (checker.Input, error) {
 	if !payment.ValidRunID(runID) {
 		return in, errors.New("need a valid -run")
 	}
-	file, err := os.Open(filepath.Join(dir, runID+".jsonl"))
+	file, err := os.Open(filepath.Join(dir, runID+".run"))
 	if err != nil {
 		return in, err
 	}

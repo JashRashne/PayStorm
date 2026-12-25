@@ -1,6 +1,6 @@
 # How one payment travels
 
-This covers what is built so far in phase 1. It runs on one laptop with one Kafka broker and one PostgreSQL, so it shows correctness, not speed or fault tolerance.
+This covers what runs on one laptop, with one Kafka broker and one PostgreSQL. It shows correctness, not fault tolerance. Speed is in the [tuning log](tuning-log.md).
 
 ## Run it
 
@@ -13,6 +13,7 @@ make quarantine # list messages that could not be processed
 make backup     # save PostgreSQL to data/backups
 make recovery-test # prove that restore and rebuild work
 make crash-test # crash every part during traffic, then check every payment
+STEPS="500:30s,1000:30s" make load # send at fixed rates, then check every payment
 make test       # fast tests, no Docker needed
 make test-db   # storage tests against the running PostgreSQL
 make ps        # list the containers and their health
@@ -22,6 +23,8 @@ make down      # stop everything and keep the data
 ```
 
 `make reset` also stops everything, but deletes the local data.
+
+While it runs, the dashboard is at [localhost:3000](http://localhost:3000) and Prometheus is at [localhost:9090](http://localhost:9090).
 
 ## The path
 
@@ -72,15 +75,18 @@ Each program answers two questions, because they need different reactions ([heal
 
 | Program | Port | Ready when it can reach |
 |---|---|---|
-| API | 8080 | Kafka |
+| API | 8080, and 8081 inside its container | Kafka |
 | Screener | 8081, inside its container | Kafka |
 | Writer | 8081, inside its container | Kafka and PostgreSQL |
+| Backlog | 8081, inside its container | Kafka |
+
+Port 8081 also answers `/metrics`, for Prometheus.
 
 The API stays ready without PostgreSQL, because it must keep accepting payments. Lookup and reports reply 503 until the database is back.
 
 `make ps` shows the `/readyz` result. Docker Compose only displays it. In phase 3, Kubernetes can use `/healthz` to restart a program and `/readyz` to decide where to send traffic.
 
-One limit: "ready" means that the program can reach what it needs, not that it is keeping up. A slow worker shows as a growing Kafka backlog, which phase 2 will measure.
+One limit: "ready" means that the program can reach what it needs, not that it is keeping up. A slow worker shows as a growing backlog on the dashboard.
 
 ## Ideas worth understanding
 
@@ -115,24 +121,26 @@ Retrying a permanent problem would block every payment behind it. Quarantining a
 
 **12. Matching totals prove nothing.** If one payment is lost and another is saved twice, the totals still match. So the checker compares every ID, its content, and its decision in four places: the sender's own record, both Kafka topics, and PostgreSQL. It works each decision out again instead of trusting the saved one. If it cannot look properly, or if no payment was confirmed at all, it says INCONCLUSIVE, which is never a pass ([checker.go](../internal/checker/checker.go)).
 
+**13. A load test must not wait politely.** If the generator waited for each reply, it would slow down together with the system and hide the problem. So every payment has a planned start time, and its latency counts from then. If it cannot start on time, it counts as missed ([loadgen.go](../internal/loadgen/loadgen.go)).
+
 One limit to know about: a Kafka confirmation means the broker has the record in the operating system's memory, not always on the disk itself. A crashed Kafka process loses nothing, but a power cut on a single machine could. That is why phase 3 uses three copies and requires two to confirm.
 
 ## The crash test
 
-`make crash-test` sends 9,000 payments at 150 per second and crashes every part while they flow: the screener, writer, API, PostgreSQL, and Kafka are each killed without warning. It then asks the checker for a verdict. It takes about 90 seconds ([script](../scripts/crash-test.sh)).
+`make crash-test` plans 9,000 payments at 150 per second and crashes every part while they flow: the screener, writer, API, PostgreSQL, and Kafka are each killed without warning. It then asks the checker for a verdict. It takes about 75 seconds ([script](../scripts/crash-test.sh)).
 
 Random kills can miss the riskiest moment, which is after a batch is stored but before the position is committed. So the test also makes the screener and the writer crash exactly there.
 
-Latest result on 2026-12-24, on an 8 GB M1 MacBook, with revision `fa1d715`:
+Latest result on 2026-12-25, on an 8 GB M1 MacBook, with the new load generator on top of revision `b09d01e`:
 
 | Place | Unique payments | Messages or rows |
 |---|---|---|
-| Sent and confirmed with 202 | 9,000 | 13,350 attempts |
-| Kafka transactions | 9,000 | 9,450 |
-| Kafka decisions | 9,000 | 9,699 |
-| PostgreSQL | 9,000 | 9,000 |
+| Sent and confirmed with 202 | 8,244 | 19,006 attempts |
+| Kafka transactions | 8,244 | 8,657 |
+| Kafka decisions | 8,244 | 8,907 |
+| PostgreSQL | 8,244 | 8,244 |
 
-**PASS**, with nothing in quarantine. The extra messages show the design working. The sender repeats 450 payments on purpose, and crashes made the screener decide 249 again. PostgreSQL still has each payment once.
+**PASS**, with nothing in quarantine. The other 756 of the 9,000 were never sent, because too many payments were already waiting while parts were down. The generator reports them as missed. The extra messages show the design working. The generator repeats every 20th payment on purpose, and crashes made the screener decide 250 again. PostgreSQL still has each payment once.
 
 The checker was tested too. In a throwaway copy of the database, one row was deleted, one amount changed, and one decision changed. It reported all three as FAIL. With the writer stopped, it answered INCONCLUSIVE. It gave the same answer for a run where nothing was confirmed.
 
@@ -169,9 +177,9 @@ On 2026-12-24, on an 8 GB M1 MacBook, with a few hundred payments sent one at a 
 
 The first screener kill had not recovered after 30 seconds. Kafka waits for a silent worker before giving its partitions to another, 45 seconds by default. The timeout is now 10 seconds, and the screener, writer, and API results above were measured with it.
 
-Memory in use while idle was about 375 MB across all containers, most of it Kafka.
+Memory in use while idle was about 375 MB across all containers, most of it Kafka. With Prometheus and Grafana added, it was about 1.2 GB after the load runs, a third of it Grafana.
 
 ## Not built yet
 
 - Sending a fixed message from quarantine back through the system. For now, `make quarantine` only lists them.
-- Anything about speed. Phase 2 measures and improves it.
+- Any speed improvement. Phase 2 has a [baseline](tuning-log.md) and tuning comes next.

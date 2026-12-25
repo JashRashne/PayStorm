@@ -1,0 +1,16 @@
+# Every program answers /metrics on port 8081. Docker's DNS lists the running
+# copies of each one, so extra copies are found without changing this file.
+global:
+  scrape_interval: 2s
+  scrape_timeout: 2s
+
+scrape_configs:
+  - job_name: paystorm
+    dns_sd_configs:
+      - names: [api, screener, writer, backlog, loadgen]
+        type: A
+        port: 8081
+        refresh_interval: 2s
+    relabel_configs:
+      - source_labels: [__meta_dns_name]
+        target_label: job

@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // Checks holds one test for each thing a program cannot work without.
@@ -73,8 +75,8 @@ func reply(w http.ResponseWriter, code int, body report) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// Serve answers health checks in the background, for programs that have no
-// HTTP server of their own. Call the returned function to stop it.
+// Serve answers health checks and /metrics in the background, on a port that only
+// Docker, Kubernetes, and Prometheus use. Call the returned function to stop it.
 func Serve(addr string, log *slog.Logger, checks Checks) (stop func(), err error) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -82,6 +84,7 @@ func Serve(addr string, log *slog.Logger, checks Checks) (stop func(), err error
 	}
 	mux := http.NewServeMux()
 	Register(mux, checks)
+	mux.Handle("GET /metrics", promhttp.Handler())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
 	go func() {
 		if err := srv.Serve(listener); err != http.ErrServerClosed {

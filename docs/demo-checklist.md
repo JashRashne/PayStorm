@@ -1,6 +1,6 @@
 # Progress and evidence checklist
 
-Phase 1 is complete. Mark an item complete only after recording its evidence. The [three-phase plan](project-plan.md) gives the order.
+Phase 1 is complete, and phase 2 is in progress. Mark an item complete only after recording its evidence. The [three-phase plan](project-plan.md) gives the order.
 
 ## Before building
 
@@ -30,7 +30,9 @@ Evidence: the start command, crash steps, and checker results.
 
 ## Phase 2: fast
 
-- [ ] Prometheus and Grafana show sent, confirmed, screened, and saved rates, plus both backlogs.
+- [x] Prometheus and Grafana show sent, confirmed, screened, and saved rates, plus both backlogs. ([dashboard](../monitoring/grafana/dashboards/paystorm.json), [baseline runs](tuning-log.md#baseline-2026-12-25))
+- [x] The load generator sends at a fixed rate, reports what it missed, and agrees with the API's own count. ([test](../internal/loadgen/loadgen_test.go), [baseline runs](tuning-log.md#baseline-2026-12-25))
+- [x] A baseline is recorded before any tuning. ([tuning log](tuning-log.md#baseline-2026-12-25))
 - [ ] Each tuning change is logged with before and after numbers.
 - [ ] The Go load generator exceeds 100k per second on its own and records confirmed IDs.
 - [ ] Kubernetes and KEDA scaling work on a small local cluster.

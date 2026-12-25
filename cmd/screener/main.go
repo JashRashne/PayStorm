@@ -13,7 +13,20 @@ import (
 	"github.com/JashRashne/PayStorm/internal/pipeline"
 	"github.com/JashRashne/PayStorm/internal/screening"
 	"github.com/JashRashne/PayStorm/internal/service"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/twmb/franz-go/pkg/kgo"
+)
+
+// Both count messages that are already stored in Kafka. A batch repeated after a
+// crash is counted again, so these measure work done, not unique payments.
+var (
+	screened = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "paystorm_screened_total", Help: "Decisions stored in Kafka.",
+	})
+	quarantined = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "paystorm_quarantined_total", Help: "Messages moved to quarantine by this program.",
+	})
 )
 
 func main() { service.Main("screener", run) }
@@ -36,7 +49,18 @@ func run(ctx context.Context, log *slog.Logger) error {
 	return pipeline.Run(ctx, log, &pipeline.KafkaSource{Client: client, MaxBatch: 5000},
 		func(ctx context.Context, batch []*kgo.Record) error {
 			// Returns only when Kafka has confirmed or refused every message.
-			return client.ProduceSync(ctx, screen(batch, log)...).FirstErr()
+			out := screen(batch, log)
+			if err := client.ProduceSync(ctx, out...).FirstErr(); err != nil {
+				return err
+			}
+			for _, rec := range out {
+				if rec.Topic == kafka.DecisionsTopic {
+					screened.Inc()
+				} else {
+					quarantined.Inc()
+				}
+			}
+			return nil
 		})
 }
 

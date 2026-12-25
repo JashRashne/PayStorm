@@ -1,6 +1,6 @@
 # Final run and live screen
 
-Status: planned. No results yet. Times and sizes marked "estimate" are to be measured in rehearsal.
+Status: planned. No results yet. The [load generator](../cmd/loadgen/main.go) and a first dashboard run on the laptop. Times and sizes marked "estimate" are to be measured in rehearsal.
 
 The final run is one continuous screen recording for the YouTube video. It shows traffic rising, servers joining, 100k held for ten minutes, a server being killed, and the final check.
 
@@ -34,6 +34,7 @@ Use real readiness, not fake events at fixed times. If a step is unstable, stop 
 ## Load generator
 
 - Use the Go load generator for every test, from small laptop runs to 100k, so results stay comparable. It sends at a fixed rate regardless of slow replies, retries with the same ID, and records every confirmed ID compactly.
+- Built so far: fixed rates in steps, retries, missed starts, latency percentiles, a 49-byte record for each payment, and the comparison with the API. The 100k proof and finding new API copies are not done.
 - It must keep finding new API copies and connecting to them, or new servers will sit idle.
 - Check its counts and latency against the API's own metrics in Prometheus.
 - Prove in phase 2 that it can exceed 100k on its own server. Report starts it missed; they are not successful requests.
